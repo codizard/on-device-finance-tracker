@@ -1,0 +1,142 @@
+# XcodeGen spec for Finance Tracker.
+# On a Mac: `brew install xcodegen && xcodegen generate && open FinanceTracker.xcodeproj`
+# Sources are globbed directories, so adding/removing Swift files never touches a pbxproj.
+# Zero third-party dependencies: the only package is the local FinanceCore SwiftPM package.
+name: FinanceTracker
+
+options:
+  bundleIdPrefix: com.shash
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+
+schemes:
+  FinanceTracker:
+    build:
+      targets:
+        FinanceTracker: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - FinanceTrackerTests
+        - FinanceTrackerUITests
+      # Screenshots come from explicit `snap()` calls; automatic screen recordings made every UI test
+      # run slow and xcodebuild hang after the tests.
+      captureScreenshotsAutomatically: false
+      preferredScreenCaptureFormat: screenshots
+      systemAttachmentLifetime: keepNever
+
+packages:
+  FinanceCore:
+    path: Packages/FinanceCore
+
+targets:
+  FinanceTracker:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App/Sources
+      - path: App/Resources
+    info:
+      # XcodeGen writes this file on `xcodegen generate`, merged with its default app keys.
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Finance Tracker
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # IMP-2 (I1b): "Open in…", the share sheet, AirDrop and Mail offer Finance Tracker for CSV, TSV
+        # and plain text (viewer role, never the default app). A file from Files opens in place (read
+        # once through its security scope, never copied); Mail / AirDrop copies land in Documents/Inbox
+        # and are deleted right after reading (ImportInbox, IMP-3). No share extension (IMPORT.md OQ-11).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Spreadsheet text (CSV, TSV)
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.comma-separated-values-text
+              - public.tab-separated-values-text
+              - public.plain-text
+        LSSupportsOpeningDocumentsInPlace: true
+        NSCameraUsageDescription: >-
+          Finance Tracker uses the camera to photograph receipts. Photos and the text read from
+          them are processed and stored only on this iPhone and never leave the device.
+        NSPhotoLibraryUsageDescription: >-
+          Finance Tracker lets you pick a receipt photo from your library. The image is copied
+          into the app's private storage on this iPhone and never leaves the device.
+        NSFaceIDUsageDescription: >-
+          Finance Tracker can use Face ID to lock the app. Face ID is handled by iOS; no
+          biometric or financial data ever leaves the device.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker
+        PRODUCT_NAME: FinanceTracker
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+    dependencies:
+      - package: FinanceCore
+        product: FinanceCore
+
+  FinanceTrackerTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App/Tests
+      - path: App/TestFixtures
+        buildPhase: resources
+    dependencies:
+      - target: FinanceTracker
+      - package: FinanceCore
+        product: FinanceCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/FinanceTracker.app/FinanceTracker
+        BUNDLE_LOADER: $(TEST_HOST)
+
+  # UI tests: drive the app in the simulator and attach screenshots (see scripts/ui-test.sh).
+  # App/TestFixtures (receipt photos, made by scripts/make-receipt-fixtures.swift, and the hand-written
+  # positions files positions-*.csv for PositionsImportTests / -UITestImportFile) are bundled into
+  # both test targets.
+  FinanceTrackerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App/UITests
+      - path: App/TestFixtures
+        buildPhase: resources
+    dependencies:
+      - target: FinanceTracker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: FinanceTracker

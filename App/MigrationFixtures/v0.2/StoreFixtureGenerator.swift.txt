@@ -1,0 +1,100 @@
+import XCTest
+import SwiftData
+import FinanceCore
+@testable import FinanceTracker
+
+/// Writes a real on-disk v0.2 store full of data + a manifest of every stored field.
+/// Run only in a v0.2 checkout (fixture generation for GR-1), output: /tmp/ft-store-v0.2/
+@MainActor
+final class StoreFixtureGenerator: XCTestCase {
+    func s(_ v: Any?) -> String {
+        guard let v else { return "nil" }
+        switch v {
+        case let d as Date: return String(d.timeIntervalSinceReferenceDate)
+        case let d as Decimal: return "\(d)"
+        case let a as [String]: return a.joined(separator: "|")
+        default: return "\(v)"
+        }
+    }
+
+    func testGenerate() throws {
+        let dir = URL(fileURLWithPath: "/tmp/ft-store-v0.2")
+        let url = dir.appendingPathComponent("FinanceTracker.store")
+        let config = ModelConfiguration(schema: PersistenceController.schema, url: url, allowsSave: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: PersistenceController.schema, configurations: [config])
+        let ctx = container.mainContext
+
+        DefaultDataSeeder.seedIfNeeded(in: ctx)
+        let now = Date(timeIntervalSinceReferenceDate: 813_000_000) // fixed: 2026-10-07
+        try SampleDataService.load(context: ctx, now: now)
+
+        // The user's own records, every field set (sample records don't set receipts/tags/notes).
+        let visa = AccountRecord(name: "Visa", typeRaw: "creditCard", openingBalance: Decimal(string: "-200.55")!,
+                                 isArchived: false, sortOrder: 9, createdAt: now)
+        let old = AccountRecord(name: "Old Savings", typeRaw: "savings", openingBalance: 1000, isArchived: true,
+                                sortOrder: 10, createdAt: now)
+        ctx.insert(visa); ctx.insert(old)
+        let cats = try ctx.fetch(FetchDescriptor<CategoryRecord>())
+        let groceries = cats.first { $0.name == "Groceries" }!
+        let t = TransactionRecord(date: now, amount: Decimal(string: "23.47")!, typeRaw: "expense", categoryId: groceries.id,
+                                  merchant: "Trader Joe's", accountId: visa.id, toAccountId: nil, notes: "weekly shop\nline 2",
+                                  receiptId: UUID(), receiptFileName: "receipt-abc.jpg", receiptCreatedAt: now,
+                                  receiptOCRText: "TRADER JOE'S\nTOTAL 23.47", tags: ["food", "Trip 2026"],
+                                  createdAt: now, updatedAt: now)
+        t.needsReview = true
+        ctx.insert(t)
+        let transfer = TransactionRecord(date: now, amount: 300, typeRaw: "transfer", categoryId: nil, merchant: "",
+                                         accountId: visa.id, toAccountId: old.id, notes: "", receiptId: nil,
+                                         receiptFileName: nil, receiptCreatedAt: nil, receiptOCRText: nil, tags: [],
+                                         createdAt: now, updatedAt: now)
+        ctx.insert(transfer)
+        let rule = RecurringRuleRecord(name: "Gym", amount: 40, typeRaw: "expense", categoryId: groceries.id,
+                                       accountId: visa.id, toAccountId: nil, merchant: "Gym Co",
+                                       frequencyJSON: try JSONStorage.encode(Frequency.custom(every: 3, unit: .week)),
+                                       startDate: now, endDate: now.addingTimeInterval(86_400 * 365), modeRaw: "remind",
+                                       lastProcessedDate: nil, isActive: false)
+        ctx.insert(rule)
+        let settings = AppSettingsRecord.fetchOrCreate(in: ctx)
+        settings.currencyCode = "EUR"
+        settings.lastUsedAccountId = visa.id
+        settings.lastUsedCategoryId = groceries.id
+        try ctx.save()
+
+        // Manifest: every stored field of every record, as strings, sorted by id.
+        var m: [String: [[String: String]]] = [:]
+        m["accounts"] = try ctx.fetch(FetchDescriptor<AccountRecord>()).map { r in
+            ["id": s(r.id), "name": r.name, "typeRaw": r.typeRaw, "openingBalance": s(r.openingBalance),
+             "isArchived": s(r.isArchived), "sortOrder": s(r.sortOrder), "isSample": s(r.isSample), "createdAt": s(r.createdAt)]
+        }
+        m["categories"] = try ctx.fetch(FetchDescriptor<CategoryRecord>()).map { r in
+            ["id": s(r.id), "name": r.name, "parentId": s(r.parentId), "symbolName": r.symbolName, "colorHex": r.colorHex,
+             "isArchived": s(r.isArchived), "sortOrder": s(r.sortOrder)]
+        }
+        m["transactions"] = try ctx.fetch(FetchDescriptor<TransactionRecord>()).map { r in
+            ["id": s(r.id), "date": s(r.date), "amount": s(r.amount), "typeRaw": r.typeRaw, "categoryId": s(r.categoryId),
+             "merchant": r.merchant, "accountId": s(r.accountId), "toAccountId": s(r.toAccountId), "notes": r.notes,
+             "receiptId": s(r.receiptId), "receiptFileName": s(r.receiptFileName), "receiptCreatedAt": s(r.receiptCreatedAt),
+             "receiptOCRText": s(r.receiptOCRText), "tags": s(r.tags), "recurringRuleId": s(r.recurringRuleId),
+             "needsReview": s(r.needsReview), "isSample": s(r.isSample), "createdAt": s(r.createdAt), "updatedAt": s(r.updatedAt)]
+        }
+        m["recurringRules"] = try ctx.fetch(FetchDescriptor<RecurringRuleRecord>()).map { r in
+            ["id": s(r.id), "name": r.name, "amount": s(r.amount), "typeRaw": r.typeRaw, "categoryId": s(r.categoryId),
+             "accountId": s(r.accountId), "toAccountId": s(r.toAccountId), "merchant": r.merchant,
+             "frequencyJSON": r.frequencyJSON, "startDate": s(r.startDate), "endDate": s(r.endDate), "modeRaw": r.modeRaw,
+             "lastProcessedDate": s(r.lastProcessedDate), "isActive": s(r.isActive), "isSample": s(r.isSample)]
+        }
+        m["budgets"] = try ctx.fetch(FetchDescriptor<BudgetRecord>()).map { r in
+            ["id": s(r.id), "categoryId": s(r.categoryId), "monthlyLimit": s(r.monthlyLimit), "isSample": s(r.isSample),
+             "createdAt": s(r.createdAt)]
+        }
+        m["settings"] = try ctx.fetch(FetchDescriptor<AppSettingsRecord>()).map { r in
+            ["id": s(r.id), "hasSeededDefaults": s(r.hasSeededDefaults), "currencyCode": r.currencyCode,
+             "appLockEnabled": s(r.appLockEnabled), "lastUsedAccountId": s(r.lastUsedAccountId),
+             "lastUsedCategoryId": s(r.lastUsedCategoryId), "createdAt": s(r.createdAt)]
+        }
+        for key in m.keys { m[key]!.sort { $0["id"]! < $1["id"]! } }
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(m).write(to: dir.appendingPathComponent("manifest.json"))
+        print("FIXTURE counts:", m.mapValues(\.count))
+    }
+}

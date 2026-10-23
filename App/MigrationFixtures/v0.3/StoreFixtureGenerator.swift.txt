@@ -1,0 +1,179 @@
+import XCTest
+import SwiftData
+import FinanceCore
+@testable import FinanceTracker
+
+/// Writes a real on-disk v0.3 store full of data + a manifest of every stored field (format 2:
+/// typed JSON values — null, bools, numbers, arrays — not joined strings).
+/// Run only in a v0.3 checkout (fixture generation for GR-1), output: /tmp/ft-store-v0.3/
+/// The manifest is built from a FRESH container reopened on the file, so it records what is on disk,
+/// not what the writing context still holds in memory.
+@MainActor
+final class StoreFixtureGenerator: XCTestCase {
+    /// Manifest format 2 value: UUID → string, Date → seconds since reference date (number),
+    /// Decimal → its exact string, Bool/Int → JSON bool/number, nil → null, [String] → array.
+    func j(_ v: Any?) -> Any {
+        guard let v else { return NSNull() }
+        switch v {
+        case let u as UUID: return u.uuidString
+        case let d as Date: return d.timeIntervalSinceReferenceDate
+        case let d as Decimal: return "\(d)"
+        case let b as Bool: return b
+        case let i as Int: return i
+        case let a as [String]: return a
+        case let s as String: return s
+        default: return "\(v)"
+        }
+    }
+
+    func testGenerate() throws {
+        let dir = URL(fileURLWithPath: "/tmp/ft-store-v0.3")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("FinanceTracker.store")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "start from an empty folder")
+        let now = Date(timeIntervalSinceReferenceDate: 813_000_000) // fixed: 2026-10-07
+        let day: TimeInterval = 86_400
+
+        do {
+            let container = try PersistenceController.makeContainer(storeURL: url)
+            let ctx = container.mainContext
+            DefaultDataSeeder.seedIfNeeded(in: ctx)
+            try SampleDataService.load(context: ctx, now: now)
+
+            // --- The same user records as the v0.2 fixture (the GR-1 decode checks look for them).
+            let visa = AccountRecord(name: "Visa", typeRaw: "creditCard", openingBalance: Decimal(string: "-200.55")!,
+                                     isArchived: false, sortOrder: 9, createdAt: now)
+            let old = AccountRecord(name: "Old Savings", typeRaw: "savings", openingBalance: 1000, isArchived: true,
+                                    sortOrder: 10, createdAt: now)
+            ctx.insert(visa); ctx.insert(old)
+            let cats = try ctx.fetch(FetchDescriptor<CategoryRecord>())
+            let groceries = cats.first { $0.name == "Groceries" }!
+            let salary = cats.first { $0.name == "Salary" }!
+            let shop = TransactionRecord(date: now, amount: Decimal(string: "23.47")!, typeRaw: "expense", categoryId: groceries.id,
+                                         merchant: "Trader Joe's", accountId: visa.id, toAccountId: nil, notes: "weekly shop\nline 2",
+                                         receiptId: UUID(), receiptFileName: "receipt-abc.jpg", receiptCreatedAt: now,
+                                         receiptOCRText: "TRADER JOE'S\nTOTAL 23.47", tags: ["food", "Trip 2026"],
+                                         createdAt: now, updatedAt: now)
+            shop.needsReview = true
+            ctx.insert(shop)
+            ctx.insert(TransactionRecord(date: now, amount: 300, typeRaw: "transfer", accountId: visa.id, toAccountId: old.id,
+                                         createdAt: now, updatedAt: now))
+            ctx.insert(RecurringRuleRecord(name: "Gym", amount: 40, typeRaw: "expense", categoryId: groceries.id,
+                                           accountId: visa.id, merchant: "Gym Co",
+                                           frequencyJSON: try JSONStorage.encode(Frequency.custom(every: 3, unit: .week)),
+                                           startDate: now, endDate: now.addingTimeInterval(day * 365), modeRaw: "remind",
+                                           isActive: false))
+
+            // --- 0.3: a household on one phone.
+            let partnerChecking = AccountRecord(name: "Zoë's Checking", typeRaw: "checking",
+                                                openingBalance: Decimal(string: "1520.07")!, sortOrder: 11,
+                                                createdAt: now, ownerRaw: "partner")
+            let joint = AccountRecord(name: "Joint Visa · 共同", typeRaw: "creditCard",
+                                      openingBalance: Decimal(string: "98765.4321")!, sortOrder: 12,
+                                      createdAt: now, ownerRaw: "joint")
+            ctx.insert(partnerChecking); ctx.insert(joint)
+
+            let cafeGroup = CategoryRecord(name: "Café ☕ & Snacks", symbolName: "cup.and.saucer.fill", colorHex: "#A2845E",
+                                           sortOrder: 40)
+            ctx.insert(cafeGroup)
+            let hobby = CategoryRecord(name: "Old Hobby — Ölmalerei", parentId: cafeGroup.id, isArchived: true, sortOrder: 41)
+            ctx.insert(hobby)
+            let archivedTop = CategoryRecord(name: "Retired Group", isArchived: true, sortOrder: 42)
+            ctx.insert(archivedTop)
+
+            ctx.insert(TransactionRecord(date: now.addingTimeInterval(-day), amount: Decimal(string: "2500.00")!,
+                                         typeRaw: "income", categoryId: salary.id, merchant: "Zoë's Employer GmbH",
+                                         accountId: partnerChecking.id, notes: "Gehalt 🎉", tags: ["pay"],
+                                         createdAt: now, updatedAt: now))
+            ctx.insert(TransactionRecord(date: now.addingTimeInterval(-2 * day), amount: Decimal(string: "1234567.89")!,
+                                         typeRaw: "expense", categoryId: hobby.id, merchant: "Crêperie Saint-Germain",
+                                         accountId: joint.id, notes: "naïve façade — “quotes” 'single'",
+                                         tags: ["日本", "a|b", ""], createdAt: now, updatedAt: now))
+            ctx.insert(TransactionRecord(date: now.addingTimeInterval(-3 * day), amount: Decimal(string: "0.01")!,
+                                         typeRaw: "expense", categoryId: nil, merchant: "", accountId: joint.id,
+                                         createdAt: now, updatedAt: now))
+            ctx.insert(TransactionRecord(date: now.addingTimeInterval(-4 * day), amount: Decimal(string: "98765.4321")!,
+                                         typeRaw: "transfer", accountId: partnerChecking.id, toAccountId: joint.id,
+                                         notes: "to joint", createdAt: now, updatedAt: now))
+
+            // Every frequency, both modes, active and paused, a transfer rule, an ended rule.
+            let rules: [(String, Frequency, String, String, UUID?, Bool, Date?)] = [
+                ("Partner payroll", .semiMonthly(firstDay: 15, secondDay: 31), "income", "autoCreate", salary.id, true, nil),
+                ("Coffee club", .weekly, "expense", "remind", cafeGroup.id, true, nil),
+                ("Babysitter", .biweekly, "expense", "autoCreate", nil, true, nil),
+                ("Rent", .monthly, "expense", "autoCreate", groceries.id, true, nil),
+                ("Car insurance", .quarterly, "expense", "remind", nil, true, nil),
+                ("Domain renewal", .yearly, "expense", "remind", nil, false, nil),
+                ("Every 10 days", .custom(every: 10, unit: .day), "expense", "remind", nil, true, nil),
+                ("Every 2 months", .custom(every: 2, unit: .month), "expense", "remind", nil, true,
+                 now.addingTimeInterval(day * 200)),
+                ("Mid-month split", .semiMonthly(firstDay: 1, secondDay: 16), "expense", "remind", nil, true, nil),
+            ]
+            for (i, r) in rules.enumerated() {
+                let rec = RecurringRuleRecord(name: r.0, amount: Decimal(string: "\(100 + i).5")!, typeRaw: r.2,
+                                              categoryId: r.4, accountId: i % 2 == 0 ? partnerChecking.id : joint.id,
+                                              merchant: "Payee \(i) ü", frequencyJSON: try JSONStorage.encode(r.1),
+                                              startDate: now.addingTimeInterval(-day * 20), endDate: r.6, modeRaw: r.3,
+                                              lastProcessedDate: i == 0 ? now.addingTimeInterval(-day * 5) : nil,
+                                              isActive: r.5)
+                ctx.insert(rec)
+            }
+            ctx.insert(RecurringRuleRecord(name: "Save for trip", amount: 250, typeRaw: "transfer",
+                                           accountId: partnerChecking.id, toAccountId: joint.id,
+                                           frequencyJSON: try JSONStorage.encode(Frequency.monthly),
+                                           startDate: now.addingTimeInterval(-day * 20), modeRaw: "autoCreate"))
+            ctx.insert(BudgetRecord(categoryId: cafeGroup.id, monthlyLimit: Decimal(string: "45.99")!, createdAt: now))
+
+            let settings = AppSettingsRecord.fetchOrCreate(in: ctx)
+            settings.currencyCode = "EUR"
+            settings.lastUsedAccountId = joint.id
+            settings.lastUsedCategoryId = groceries.id
+            settings.partnerName = "Zoë"
+            settings.appLockEnabled = true
+            try ctx.save()
+        }
+
+        // Manifest from what is ON DISK: a fresh container on the same file.
+        let container = try PersistenceController.makeContainer(storeURL: url)
+        let ctx = ModelContext(container)
+        var m: [String: [[String: Any]]] = [:]
+        m["accounts"] = try ctx.fetch(FetchDescriptor<AccountRecord>()).map { r in
+            ["id": j(r.id), "name": j(r.name), "typeRaw": j(r.typeRaw), "openingBalance": j(r.openingBalance),
+             "isArchived": j(r.isArchived), "sortOrder": j(r.sortOrder), "isSample": j(r.isSample),
+             "createdAt": j(r.createdAt), "ownerRaw": j(r.ownerRaw)]
+        }
+        m["categories"] = try ctx.fetch(FetchDescriptor<CategoryRecord>()).map { r in
+            ["id": j(r.id), "name": j(r.name), "parentId": j(r.parentId), "symbolName": j(r.symbolName),
+             "colorHex": j(r.colorHex), "isArchived": j(r.isArchived), "sortOrder": j(r.sortOrder)]
+        }
+        m["transactions"] = try ctx.fetch(FetchDescriptor<TransactionRecord>()).map { r in
+            ["id": j(r.id), "date": j(r.date), "amount": j(r.amount), "typeRaw": j(r.typeRaw), "categoryId": j(r.categoryId),
+             "merchant": j(r.merchant), "accountId": j(r.accountId), "toAccountId": j(r.toAccountId), "notes": j(r.notes),
+             "receiptId": j(r.receiptId), "receiptFileName": j(r.receiptFileName), "receiptCreatedAt": j(r.receiptCreatedAt),
+             "receiptOCRText": j(r.receiptOCRText), "tags": j(r.tags), "recurringRuleId": j(r.recurringRuleId),
+             "needsReview": j(r.needsReview), "isSample": j(r.isSample), "createdAt": j(r.createdAt),
+             "updatedAt": j(r.updatedAt)]
+        }
+        m["recurringRules"] = try ctx.fetch(FetchDescriptor<RecurringRuleRecord>()).map { r in
+            ["id": j(r.id), "name": j(r.name), "amount": j(r.amount), "typeRaw": j(r.typeRaw), "categoryId": j(r.categoryId),
+             "accountId": j(r.accountId), "toAccountId": j(r.toAccountId), "merchant": j(r.merchant),
+             "frequencyJSON": j(r.frequencyJSON), "startDate": j(r.startDate), "endDate": j(r.endDate),
+             "modeRaw": j(r.modeRaw), "lastProcessedDate": j(r.lastProcessedDate), "isActive": j(r.isActive),
+             "isSample": j(r.isSample)]
+        }
+        m["budgets"] = try ctx.fetch(FetchDescriptor<BudgetRecord>()).map { r in
+            ["id": j(r.id), "categoryId": j(r.categoryId), "monthlyLimit": j(r.monthlyLimit), "isSample": j(r.isSample),
+             "createdAt": j(r.createdAt)]
+        }
+        m["settings"] = try ctx.fetch(FetchDescriptor<AppSettingsRecord>()).map { r in
+            ["id": j(r.id), "hasSeededDefaults": j(r.hasSeededDefaults), "currencyCode": j(r.currencyCode),
+             "appLockEnabled": j(r.appLockEnabled), "lastUsedAccountId": j(r.lastUsedAccountId),
+             "lastUsedCategoryId": j(r.lastUsedCategoryId), "createdAt": j(r.createdAt), "partnerName": j(r.partnerName)]
+        }
+        for key in m.keys { m[key]!.sort { ($0["id"] as! String) < ($1["id"] as! String) } }
+        let out: [String: Any] = ["format": 2, "writtenBy": "v0.3 (commit 1070dcd)", "entities": m]
+        let data = try JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: dir.appendingPathComponent("manifest.json"))
+        print("FIXTURE counts:", m.mapValues(\.count))
+    }
+}

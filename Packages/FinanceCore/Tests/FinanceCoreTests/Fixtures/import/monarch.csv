@@ -1,0 +1,10 @@
+Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags
+2025-09-02,Blue Bottle,Coffee Shops,Chase Sapphire,BLUE BOTTLE COFFEE #12,,-4.50,
+2025-09-05,Employer Inc,Paychecks,Chase Checking,EMPLOYER INC PAYROLL,September,"3,200.00",
+2025-09-08,Whole Foods,Groceries,Chase Sapphire,WHOLEFDS #123,,-82.17,"family, weekly"
+2025-09-10,Payment Thank You,Credit Card Payment,Chase Sapphire,PAYMENT THANK YOU,,500.00,
+2025-09-12,Chase Card Payment,Credit Card Payment,Chase Checking,CHASE CREDIT CRD AUTOPAY,,-500.00,
+2025-09-14,Balance Adjustment,Balance Adjustments,Ally Savings,,,12.00,
+2025-09-15,Amazon,Shopping,Chase Sapphire,AMZN MKTP US,,-19.99,
+2025-09-16,Amazon,Shopping,Chase Sapphire,AMZN MKTP US,refund,19.99,
+2025-09-20,Mortgage Co,Mortgage,Chase Checking,MORTGAGE CO PMT,,-1800.00,home

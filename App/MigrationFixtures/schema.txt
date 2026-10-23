@@ -1,0 +1,94 @@
+# Approved stored schema (Guardrail GR-2). Changing it needs the Guardrails PM: see SchemaTripwireTests.
+# storeGeneration: 5
+# ^ Must equal PersistenceController.storeGeneration (GR-13). Bump BOTH with every change below (P2a = 5).
+# 0.3 adds AccountRecord.ownerRaw (default "me") and AppSettingsRecord.partnerName (default "").
+# Portfolio P1 (0.4) adds AccountRecord.investmentKindRaw (default "") and the ValuationRecord entity.
+# Portfolio P2a adds AccountRecord.positionsImportKey (default "") and the HoldingRecord entity (13 properties).
+# Format: Entity.property: Type [optional] [unique] | options=[…] default=… (Date()/UUID() defaults = dynamic).
+AccountRecord.createdAt: Date | options=[] default=dynamic
+AccountRecord.id: UUID | options=[] default=dynamic
+AccountRecord.investmentKindRaw: String | options=[] default=
+AccountRecord.isArchived: Bool | options=[] default=false
+AccountRecord.isSample: Bool | options=[] default=false
+AccountRecord.name: String | options=[] default=
+AccountRecord.openingBalance: NSDecimal | options=[] default=0
+AccountRecord.ownerRaw: String | options=[] default=me
+AccountRecord.positionsImportKey: String | options=[] default=
+AccountRecord.sortOrder: Int | options=[] default=0
+AccountRecord.typeRaw: String | options=[] default=checking
+AppSettingsRecord.appLockEnabled: Bool | options=[] default=false
+AppSettingsRecord.createdAt: Date | options=[] default=dynamic
+AppSettingsRecord.currencyCode: String | options=[] default=USD
+AppSettingsRecord.hasSeededDefaults: Bool | options=[] default=false
+AppSettingsRecord.id: UUID | options=[] default=dynamic
+AppSettingsRecord.lastUsedAccountId: Optional<UUID> optional | options=[] default=none
+AppSettingsRecord.lastUsedCategoryId: Optional<UUID> optional | options=[] default=none
+AppSettingsRecord.partnerName: String | options=[] default=
+BudgetRecord.categoryId: UUID | options=[] default=dynamic
+BudgetRecord.createdAt: Date | options=[] default=dynamic
+BudgetRecord.id: UUID | options=[] default=dynamic
+BudgetRecord.isSample: Bool | options=[] default=false
+BudgetRecord.monthlyLimit: NSDecimal | options=[] default=0
+CategoryRecord.colorHex: String | options=[] default=#8E8E93
+CategoryRecord.id: UUID | options=[] default=dynamic
+CategoryRecord.isArchived: Bool | options=[] default=false
+CategoryRecord.name: String | options=[] default=
+CategoryRecord.parentId: Optional<UUID> optional | options=[] default=none
+CategoryRecord.sortOrder: Int | options=[] default=0
+CategoryRecord.symbolName: String | options=[] default=tag
+HoldingRecord.accountId: UUID | options=[] default=dynamic
+HoldingRecord.costBasisText: String | options=[] default=
+HoldingRecord.createdAt: Date | options=[] default=dynamic
+HoldingRecord.id: UUID | options=[] default=dynamic
+HoldingRecord.isSample: Bool | options=[] default=false
+HoldingRecord.kindRaw: String | options=[] default=security
+HoldingRecord.name: String | options=[] default=
+HoldingRecord.priceText: String | options=[] default=
+HoldingRecord.quantityText: String | options=[] default=
+HoldingRecord.sortOrder: Int | options=[] default=0
+HoldingRecord.symbol: String | options=[] default=
+HoldingRecord.valuationId: UUID | options=[] default=dynamic
+HoldingRecord.value: NSDecimal | options=[] default=0
+RecurringRuleRecord.accountId: UUID | options=[] default=dynamic
+RecurringRuleRecord.amount: NSDecimal | options=[] default=0
+RecurringRuleRecord.categoryId: Optional<UUID> optional | options=[] default=none
+RecurringRuleRecord.endDate: Optional<Date> optional | options=[] default=none
+RecurringRuleRecord.frequencyJSON: String | options=[] default=
+RecurringRuleRecord.id: UUID | options=[] default=dynamic
+RecurringRuleRecord.isActive: Bool | options=[] default=true
+RecurringRuleRecord.isSample: Bool | options=[] default=false
+RecurringRuleRecord.lastProcessedDate: Optional<Date> optional | options=[] default=none
+RecurringRuleRecord.merchant: String | options=[] default=
+RecurringRuleRecord.modeRaw: String | options=[] default=remind
+RecurringRuleRecord.name: String | options=[] default=
+RecurringRuleRecord.startDate: Date | options=[] default=dynamic
+RecurringRuleRecord.toAccountId: Optional<UUID> optional | options=[] default=none
+RecurringRuleRecord.typeRaw: String | options=[] default=expense
+TransactionRecord.accountId: UUID | options=[] default=dynamic
+TransactionRecord.amount: NSDecimal | options=[] default=0
+TransactionRecord.categoryId: Optional<UUID> optional | options=[] default=none
+TransactionRecord.createdAt: Date | options=[] default=dynamic
+TransactionRecord.date: Date | options=[] default=dynamic
+TransactionRecord.id: UUID | options=[] default=dynamic
+TransactionRecord.isSample: Bool | options=[] default=false
+TransactionRecord.merchant: String | options=[] default=
+TransactionRecord.needsReview: Bool | options=[] default=false
+TransactionRecord.notes: String | options=[] default=
+TransactionRecord.receiptCreatedAt: Optional<Date> optional | options=[] default=none
+TransactionRecord.receiptFileName: Optional<String> optional | options=[] default=none
+TransactionRecord.receiptId: Optional<UUID> optional | options=[] default=none
+TransactionRecord.receiptOCRText: Optional<String> optional | options=[] default=none
+TransactionRecord.recurringRuleId: Optional<UUID> optional | options=[] default=none
+TransactionRecord.tags: Array<String> | options=[] default=[]
+TransactionRecord.toAccountId: Optional<UUID> optional | options=[] default=none
+TransactionRecord.typeRaw: String | options=[] default=expense
+TransactionRecord.updatedAt: Date | options=[] default=dynamic
+ValuationRecord.accountId: UUID | options=[] default=dynamic
+ValuationRecord.createdAt: Date | options=[] default=dynamic
+ValuationRecord.date: Date | options=[] default=dynamic
+ValuationRecord.id: UUID | options=[] default=dynamic
+ValuationRecord.isSample: Bool | options=[] default=false
+ValuationRecord.note: String | options=[] default=
+ValuationRecord.sourceRaw: String | options=[] default=manual
+ValuationRecord.updatedAt: Date | options=[] default=dynamic
+ValuationRecord.value: NSDecimal | options=[] default=0

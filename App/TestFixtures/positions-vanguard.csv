@@ -1,0 +1,9 @@
+Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,
+12345678,VANGUARD FEDERAL MONEY MARKET INVESTOR CL,VMFXX,1520.33,1,1520.33,
+12345678,VANGUARD TOTAL STOCK MARKET INDEX ADMIRAL,VTSAX,100.5,120.10,12070.05,
+87654321,VANGUARD 500 INDEX ADMIRAL,VFIAX,10,500,5000,
+
+
+
+Account Number,Trade Date,Settlement Date,Transaction Type,Transaction Description,Investment Name,Symbol,Shares,Share Price,Principal Amount,Commission Fees,Net Amount,Accrued Interest,Account Type,
+12345678,2026-10-01,2026-10-02,Buy,Buy,VANGUARD TOTAL STOCK MARKET INDEX ADMIRAL,VTSAX,1,120,-120,0,-120,0,CASH,

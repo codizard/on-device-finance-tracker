@@ -1,0 +1,241 @@
+import XCTest
+@testable import FinanceCore
+
+/// Golden backup files of every released format (GR-6, PORT-GR-7/10). Written by hand to the
+/// documented format (docs/DATA_FORMAT.md) and frozen here: a renamed key or a changed raw value
+/// makes one of them stop decoding as written. Never regenerate them from new code.
+final class BackupGoldenTests: XCTestCase {
+    private func iso(_ s: String) -> Date { BackupCodec.parseISO(s)! }
+    private func dec(_ s: String) -> Decimal { Decimal(string: s)! }
+
+    /// v1 (0.1 / 0.2): no owner, no partnerName, a transaction without needsReview.
+    static let v1 = """
+    {
+      "accounts" : [ { "createdAt" : "2026-09-21T14:13:20.000Z", "id" : "11111111-1111-4111-8111-111111111111",
+                       "isArchived" : false, "name" : "Chase Checking", "openingBalance" : "1250.10", "sortOrder" : 0,
+                       "type" : "checking" } ],
+      "budgets" : [ { "categoryId" : "22222222-2222-4222-8222-222222222222", "id" : "33333333-3333-4333-8333-333333333333",
+                      "monthlyLimit" : "600" } ],
+      "categories" : [ { "colorHex" : "#34C759", "id" : "22222222-2222-4222-8222-222222222222", "isArchived" : false,
+                         "name" : "Groceries", "sortOrder" : 0, "symbolName" : "cart.fill" } ],
+      "exportedAt" : "2026-09-21T14:13:20.000Z",
+      "recurringRules" : [ { "accountId" : "11111111-1111-4111-8111-111111111111", "amount" : "2000",
+                             "frequency" : { "custom" : { "every" : 2, "unit" : "week" } },
+                             "id" : "44444444-4444-4444-8444-444444444444", "isActive" : true, "merchant" : "Landlord",
+                             "mode" : "remind", "name" : "Rent", "startDate" : "2026-01-31T12:00:00.000Z", "type" : "expense" } ],
+      "schemaVersion" : 1,
+      "settings" : { "appLockEnabled" : "false", "currencyCode" : "USD" },
+      "transactions" : [ { "accountId" : "11111111-1111-4111-8111-111111111111", "amount" : "24.82",
+                           "categoryId" : "22222222-2222-4222-8222-222222222222", "createdAt" : "2026-09-21T14:13:20.000Z",
+                           "date" : "2026-09-21T14:13:20.000Z", "id" : "55555555-5555-4555-8555-555555555555",
+                           "merchant" : "Costco", "notes" : "", "tags" : [ "family" ], "type" : "expense",
+                           "updatedAt" : "2026-09-21T14:13:20.000Z" } ]
+    }
+    """
+
+    /// v2 (0.3): owner, partnerName, a twice-a-month rule.
+    static let v2 = """
+    {
+      "accounts" : [ { "createdAt" : "2026-09-21T14:13:20.000Z", "id" : "11111111-1111-4111-8111-111111111111",
+                       "isArchived" : false, "name" : "Sam's Visa", "openingBalance" : "-200.55", "owner" : "partner",
+                       "sortOrder" : 0, "type" : "creditCard" } ],
+      "budgets" : [ ],
+      "categories" : [ ],
+      "exportedAt" : "2026-10-09T08:00:00.125Z",
+      "recurringRules" : [ { "accountId" : "11111111-1111-4111-8111-111111111111", "amount" : "3150",
+                             "frequency" : { "semiMonthly" : { "firstDay" : 15, "secondDay" : 31 } },
+                             "id" : "44444444-4444-4444-8444-444444444444", "isActive" : true, "merchant" : "Payroll",
+                             "mode" : "autoCreate", "name" : "Pay", "startDate" : "2026-01-15T12:00:00.000Z", "type" : "income" } ],
+      "schemaVersion" : 2,
+      "settings" : { "appLockEnabled" : "false", "currencyCode" : "USD", "partnerName" : "Sam" },
+      "transactions" : [ ]
+    }
+    """
+
+    /// v3 (portfolio P1): investmentKind (incl. one unknown), valuations with every field.
+    static let v3 = """
+    {
+      "accounts" : [ { "createdAt" : "2026-09-21T14:13:20.000Z", "id" : "11111111-1111-4111-8111-111111111111",
+                       "investmentKind" : "retirement401k", "isArchived" : false, "name" : "Fidelity 401(k)",
+                       "openingBalance" : "0", "owner" : "me", "sortOrder" : 0, "type" : "investment" },
+                     { "createdAt" : "2026-09-21T14:13:20.000Z", "id" : "66666666-6666-4666-8666-666666666666",
+                       "investmentKind" : "futureKind", "isArchived" : false, "name" : "Future",
+                       "openingBalance" : "0", "owner" : "joint", "sortOrder" : 1, "type" : "investment" } ],
+      "budgets" : [ ],
+      "categories" : [ ],
+      "exportedAt" : "2026-10-12T08:00:00.000Z",
+      "recurringRules" : [ ],
+      "schemaVersion" : 3,
+      "settings" : { "appLockEnabled" : "false", "currencyCode" : "USD", "partnerName" : "" },
+      "transactions" : [ ],
+      "valuations" : [ { "accountId" : "11111111-1111-4111-8111-111111111111", "createdAt" : "2026-10-01T12:00:00.000Z",
+                         "date" : "2026-10-01T12:00:00.000Z", "id" : "77777777-7777-4777-8777-777777777777",
+                         "note" : "Q3 – statement", "updatedAt" : "2026-10-02T09:30:00.250Z", "value" : "98400.12" },
+                       { "accountId" : "66666666-6666-4666-8666-666666666666", "createdAt" : "2026-10-01T12:00:00.000Z",
+                         "date" : "2026-10-01T12:00:00.000Z", "id" : "88888888-8888-4888-8888-888888888888",
+                         "source" : "laterSource", "updatedAt" : "2026-10-01T12:00:00.000Z", "value" : "999999999999.99" } ]
+    }
+    """
+
+    /// v4 (portfolio P2): holdings of every kind (incl. an unknown one), exact long texts, a negative
+    /// pending value, cost basis present/absent, an orphan holding, `positionsImportKey`.
+    static let v4 = """
+    {
+      "accounts" : [ { "createdAt" : "2026-09-21T14:13:20.000Z", "id" : "11111111-1111-4111-8111-111111111111",
+                       "investmentKind" : "brokerage", "isArchived" : false, "name" : "Fidelity Brokerage",
+                       "openingBalance" : "0", "owner" : "me", "positionsImportKey" : "fidelity:5678", "sortOrder" : 0,
+                       "type" : "investment" } ],
+      "budgets" : [ ],
+      "categories" : [ ],
+      "exportedAt" : "2026-10-13T08:00:00.000Z",
+      "holdings" : [ { "accountId" : "11111111-1111-4111-8111-111111111111", "costBasis" : "42000",
+                       "createdAt" : "2026-10-12T12:00:00.000Z", "id" : "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                       "kind" : "security", "name" : "VANGUARD INDEX FDS TOTAL STK MKT", "price" : "245.2",
+                       "quantity" : "212.5", "sortOrder" : 0, "symbol" : "VTI",
+                       "valuationId" : "77777777-7777-4777-8777-777777777777", "value" : "52105" },
+                     { "accountId" : "11111111-1111-4111-8111-111111111111",
+                       "createdAt" : "2026-10-12T12:00:00.000Z", "id" : "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                       "kind" : "security", "name" : "Bitcoin", "price" : "61234.5678",
+                       "quantity" : "0.123456789012", "sortOrder" : 1, "symbol" : "BTC",
+                       "valuationId" : "77777777-7777-4777-8777-777777777777", "value" : "7559.83" },
+                     { "accountId" : "11111111-1111-4111-8111-111111111111",
+                       "createdAt" : "2026-10-12T12:00:00.000Z", "id" : "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                       "kind" : "cash", "name" : "HELD IN MONEY MARKET", "sortOrder" : 2, "symbol" : "SPAXX",
+                       "valuationId" : "77777777-7777-4777-8777-777777777777", "value" : "4210.11" },
+                     { "accountId" : "11111111-1111-4111-8111-111111111111",
+                       "createdAt" : "2026-10-12T12:00:00.000Z", "id" : "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                       "kind" : "pending", "name" : "", "sortOrder" : 3, "symbol" : "Pending Activity",
+                       "valuationId" : "77777777-7777-4777-8777-777777777777", "value" : "-120.5" },
+                     { "accountId" : "11111111-1111-4111-8111-111111111111", "costBasis" : "12345678901234567890.123456789012345678",
+                       "createdAt" : "2026-10-12T12:00:00.000Z", "id" : "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                       "kind" : "futureKind", "name" : "Orphan", "quantity" : "1", "sortOrder" : 4, "symbol" : "",
+                       "valuationId" : "99999999-9999-4999-8999-999999999999", "value" : "1" } ],
+      "recurringRules" : [ ],
+      "schemaVersion" : 4,
+      "settings" : { "appLockEnabled" : "false", "currencyCode" : "USD", "partnerName" : "" },
+      "transactions" : [ ],
+      "valuations" : [ { "accountId" : "11111111-1111-4111-8111-111111111111", "createdAt" : "2026-10-12T12:00:00.000Z",
+                         "date" : "2026-10-12T12:00:00.000Z", "id" : "77777777-7777-4777-8777-777777777777",
+                         "note" : "Imported from Fidelity file", "source" : "positionsFile",
+                         "updatedAt" : "2026-10-12T12:00:00.000Z", "value" : "63754.44" } ]
+    }
+    """
+
+    func testV1Decodes() throws {
+        let d = try BackupCodec.decode(Data(Self.v1.utf8))
+        XCTAssertEqual(d.schemaVersion, 1)
+        XCTAssertEqual(d.accounts.map(\.name), ["Chase Checking"])
+        XCTAssertEqual(d.accounts[0].openingBalance, dec("1250.10"))
+        XCTAssertEqual(d.accounts[0].owner, .me)
+        XCTAssertEqual(d.accounts[0].investmentKindRaw, "")
+        XCTAssertEqual(d.transactions[0].amount, dec("24.82"))
+        XCTAssertFalse(d.transactions[0].needsReview)
+        XCTAssertEqual(d.recurringRules[0].frequency, .custom(every: 2, unit: .week))
+        XCTAssertEqual(d.budgets[0].monthlyLimit, 600)
+        XCTAssertEqual(d.valuations, [])
+    }
+
+    func testV2Decodes() throws {
+        let d = try BackupCodec.decode(Data(Self.v2.utf8))
+        XCTAssertEqual(d.accounts[0].owner, .partner)
+        XCTAssertEqual(d.accounts[0].type, .creditCard)
+        XCTAssertEqual(d.accounts[0].openingBalance, dec("-200.55"))
+        XCTAssertEqual(d.settings["partnerName"], "Sam")
+        XCTAssertEqual(d.recurringRules[0].frequency, .semiMonthly(firstDay: 15, secondDay: 31))
+        XCTAssertEqual(d.valuations, [])
+    }
+
+    func testV3DecodesEveryValuationField() throws {
+        let d = try BackupCodec.decode(Data(Self.v3.utf8))
+        XCTAssertEqual(d.accounts.map(\.investmentKindRaw), ["retirement401k", "futureKind"])
+        XCTAssertEqual(d.accounts[0].investmentKind, .retirement401k)
+        XCTAssertNil(d.accounts[1].investmentKind)
+        XCTAssertEqual(d.accounts[1].owner, .joint)
+        XCTAssertEqual(d.valuations, [
+            Valuation(id: UUID(uuidString: "77777777-7777-4777-8777-777777777777")!,
+                      accountId: UUID(uuidString: "11111111-1111-4111-8111-111111111111")!,
+                      date: iso("2026-10-01T12:00:00.000Z"), value: dec("98400.12"), note: "Q3 – statement",
+                      sourceRaw: "manual", createdAt: iso("2026-10-01T12:00:00.000Z"),
+                      updatedAt: iso("2026-10-02T09:30:00.250Z")),
+            Valuation(id: UUID(uuidString: "88888888-8888-4888-8888-888888888888")!,
+                      accountId: UUID(uuidString: "66666666-6666-4666-8666-666666666666")!,
+                      date: iso("2026-10-01T12:00:00.000Z"), value: dec("999999999999.99"), note: "",
+                      sourceRaw: "laterSource", createdAt: iso("2026-10-01T12:00:00.000Z"),
+                      updatedAt: iso("2026-10-01T12:00:00.000Z")),
+        ])
+        // Re-encoding keeps the unknown kind and source verbatim, and the key names.
+        let json = String(decoding: try BackupCodec.encode(d), as: UTF8.self)
+        for key in ["\"valuations\"", "\"accountId\"", "\"value\" : \"98400.12\"", "\"note\"", "\"source\" : \"laterSource\"",
+                    "\"investmentKind\" : \"futureKind\"", "\"schemaVersion\" : 3"] {
+            XCTAssertTrue(json.contains(key), key)
+        }
+    }
+
+    /// A v3 file without its values (a renamed or dropped key) is refused, never restored as "no values".
+    func testV3WithoutValuationsIsRefused() {
+        let renamed = Self.v3.replacingOccurrences(of: "\"valuations\"", with: "\"values\"")
+        XCTAssertThrowsError(try BackupCodec.decode(Data(renamed.utf8))) { error in
+            XCTAssertEqual(error as? BackupError, .malformed("missing 'valuations' at root"))
+        }
+        let renamedField = Self.v3.replacingOccurrences(of: "\"accountId\"", with: "\"account\"")
+        XCTAssertThrowsError(try BackupCodec.decode(Data(renamedField.utf8)))
+    }
+
+    func testV3LoadsWithNoHoldings() throws {
+        let d = try BackupCodec.decode(Data(Self.v3.utf8))
+        XCTAssertEqual(d.holdings, [])
+        XCTAssertEqual(d.accounts.map(\.positionsImportKey), ["", ""])
+        XCTAssertEqual(try BackupCodec.decode(Data(Self.v1.utf8)).holdings, [])
+        XCTAssertEqual(try BackupCodec.decode(Data(Self.v2.utf8)).holdings, [])
+    }
+
+    func testV4DecodesEveryHoldingField() throws {
+        let d = try BackupCodec.decode(Data(Self.v4.utf8))
+        XCTAssertEqual(d.schemaVersion, 4)
+        XCTAssertEqual(d.accounts[0].positionsImportKey, "fidelity:5678")
+        XCTAssertEqual(d.valuations[0].sourceRaw, "positionsFile")
+        let id = { (s: String) in UUID(uuidString: s)! }
+        let created = iso("2026-10-12T12:00:00.000Z")
+        let account = id("11111111-1111-4111-8111-111111111111"), valuation = id("77777777-7777-4777-8777-777777777777")
+        XCTAssertEqual(d.holdings, [
+            Holding(id: id("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), valuationId: valuation, accountId: account, symbol: "VTI",
+                    name: "VANGUARD INDEX FDS TOTAL STK MKT", quantityText: "212.5", priceText: "245.2",
+                    value: dec("52105"), costBasisText: "42000", kindRaw: "security", sortOrder: 0, createdAt: created),
+            Holding(id: id("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), valuationId: valuation, accountId: account, symbol: "BTC",
+                    name: "Bitcoin", quantityText: "0.123456789012", priceText: "61234.5678", value: dec("7559.83"),
+                    costBasisText: "", kindRaw: "security", sortOrder: 1, createdAt: created),
+            Holding(id: id("cccccccc-cccc-4ccc-8ccc-cccccccccccc"), valuationId: valuation, accountId: account, symbol: "SPAXX",
+                    name: "HELD IN MONEY MARKET", value: dec("4210.11"), kindRaw: "cash", sortOrder: 2, createdAt: created),
+            Holding(id: id("dddddddd-dddd-4ddd-8ddd-dddddddddddd"), valuationId: valuation, accountId: account,
+                    symbol: "Pending Activity", name: "", value: dec("-120.5"), kindRaw: "pending", sortOrder: 3,
+                    createdAt: created),
+            Holding(id: id("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"), valuationId: id("99999999-9999-4999-8999-999999999999"),
+                    accountId: account, symbol: "", name: "Orphan", quantityText: "1", value: 1,
+                    costBasisText: "12345678901234567890.123456789012345678", kindRaw: "futureKind", sortOrder: 4,
+                    createdAt: created),
+        ])
+        XCTAssertEqual(d.holdings[4].kind, .security)     // unknown kind reads as security, kept verbatim
+        // Re-encoding writes the texts byte for byte, omits empty ones, keeps the unknown kind.
+        let json = String(decoding: try BackupCodec.encode(d), as: UTF8.self)
+        for key in ["\"quantity\" : \"0.123456789012\"", "\"price\" : \"61234.5678\"", "\"kind\" : \"futureKind\"",
+                    "\"costBasis\" : \"12345678901234567890.123456789012345678\"", "\"value\" : \"-120.5\"",
+                    "\"positionsImportKey\" : \"fidelity:5678\"", "\"schemaVersion\" : 4"] {
+            XCTAssertTrue(json.contains(key), key)
+        }
+        XCTAssertEqual(json.components(separatedBy: "\"quantity\"").count, 4, "empty quantity omitted")
+        XCTAssertEqual(json.components(separatedBy: "\"costBasis\"").count, 3, "empty cost basis omitted")
+        XCTAssertEqual(try BackupCodec.decode(BackupCodec.encode(d)), d)
+    }
+
+    /// A v4 file without its holdings is refused, never restored as "no holdings".
+    func testV4WithoutHoldingsIsRefused() {
+        let renamed = Self.v4.replacingOccurrences(of: "\"holdings\"", with: "\"positions\"")
+        XCTAssertThrowsError(try BackupCodec.decode(Data(renamed.utf8))) { error in
+            XCTAssertEqual(error as? BackupError, .malformed("missing 'holdings' at root"))
+        }
+        let v5 = Self.v4.replacingOccurrences(of: "\"schemaVersion\" : 4", with: "\"schemaVersion\" : 5")
+        XCTAssertThrowsError(try BackupCodec.decode(Data(v5.utf8))) { error in
+            XCTAssertEqual(error as? BackupError, .unsupportedSchemaVersion(found: 5, supported: 4))
+        }
+    }
+}

@@ -1,0 +1,5 @@
+date,type,amount,merchant,category,account,to_account,notes,tags
+2025-09-01,expense,4.50,Blue Bottle,Food > Coffee,Checking,,,coffee
+2025-09-02,income,3200,Employer Inc,Income > Salary,Checking,,September,
+2025-09-03,transfer,250,,,Checking,Savings,monthly,
+2025-09-04,expense,"1,234.56",Apple,Shopping > Electronics,Visa Card,,laptop,gift;tech
