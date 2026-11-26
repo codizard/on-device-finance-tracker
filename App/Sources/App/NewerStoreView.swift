@@ -7,7 +7,7 @@ import SwiftUI
 struct NewerStoreView: View {
     /// The reassurance first: at the largest text sizes it is what shows without scrolling.
     static let message = "Nothing has been changed. Your data was saved by a newer version of "
-        + "Finance Tracker. Install that version to open it."
+        + "My Private Tally. Install that version to open it."
 
     var body: some View {
         GeometryReader { proxy in

@@ -65,7 +65,7 @@ struct AppLockOverlay: View {
                     .font(.system(size: iconSize, weight: .semibold))
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
-                Text("Finance Tracker")
+                Text("My Private Tally")
                     .font(.title2.weight(.semibold))
                 if isLocked {
                     Text("Locked")

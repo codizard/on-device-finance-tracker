@@ -46,7 +46,7 @@ final class ImportEasyTests: FinanceUITestCase {
 
     // MARK: IMP-2 Open in
 
-    /// A Monarch file opened in Finance Tracker from another app while the Dashboard shows: the
+    /// A Monarch file opened in My Private Tally from another app while the Dashboard shows: the
     /// preview opens over it; Import; the result line with Undo shows where the user was; Undo works.
     func testOpenInFromTheDashboard() {
         launch(openURL: ["import-monarch.csv"])

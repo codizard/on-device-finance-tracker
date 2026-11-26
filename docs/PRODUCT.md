@@ -1,4 +1,4 @@
-# Product — Finance Tracker
+# Product — My Private Tally
 
 Owner: PM agent (acting for the user, who is also the primary customer). This file is the living
 product record: who it is for, the principles every change is judged by, the decisions taken and
@@ -29,7 +29,7 @@ everyday purchases, often with a paper receipt in hand; the rest are bills and i
 ## Decisions log (newest first)
 
 - **2026-10-19 · Import I1b "Make it easy" — as built** (IMPORT.md §5.2; awaiting sign-off and
-  Guardrails review). **Open in / share / AirDrop / Mail**: Finance Tracker is offered for CSV, TSV
+  Guardrails review). **Open in / share / AirDrop / Mail**: My Private Tally is offered for CSV, TSV
   and plain text; the file opens straight into the import preview over whatever screen is showing,
   and the result line (with Undo, Done) shows there. **Several files at once** (picker and share):
   one preview naming each file and its format, one Import, one Undo; overlapping downloads add nothing
@@ -233,7 +233,7 @@ everyday purchases, often with a paper receipt in hand; the rest are bills and i
   drop the data they don't know. From this build on, the store has a generation number (P2a = 5)
   and a build refuses a store a newer build has opened, before SwiftData touches it. What the user
   sees is one calm full-screen message, no data and **no button**: "Nothing has been changed. Your
-  data was saved by a newer version of Finance Tracker. Install that version to open it." (the
+  data was saved by a newer version of My Private Tally. Install that version to open it." (the
   reassurance first: at the largest text sizes it shows without scrolling). Why no
   "reset" or "start fresh": the data is intact and the fix is to install the newer version; any
   destructive option on this screen would turn a safe refusal into the very loss it prevents (one

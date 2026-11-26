@@ -1,11 +1,11 @@
-# XcodeGen spec for Finance Tracker.
+# XcodeGen spec for My Private Tally.
 # On a Mac: `brew install xcodegen && xcodegen generate && open FinanceTracker.xcodeproj`
 # Sources are globbed directories, so adding/removing Swift files never touches a pbxproj.
 # Zero third-party dependencies: the only package is the local FinanceCore SwiftPM package.
 name: FinanceTracker
 
 options:
-  bundleIdPrefix: com.shash
+  bundleIdPrefix: com.codizard
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -49,12 +49,13 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: App/Sources
+    resources:
       - path: App/Resources
     info:
       # XcodeGen writes this file on `xcodegen generate`, merged with its default app keys.
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Finance Tracker
+        CFBundleDisplayName: My Private Tally
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
@@ -64,7 +65,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # IMP-2 (I1b): "Open in…", the share sheet, AirDrop and Mail offer Finance Tracker for CSV, TSV
+        # IMP-2 (I1b): "Open in…", the share sheet, AirDrop and Mail offer My Private Tally for CSV, TSV
         # and plain text (viewer role, never the default app). A file from Files opens in place (read
         # once through its security scope, never copied); Mail / AirDrop copies land in Documents/Inbox
         # and are deleted right after reading (ImportInbox, IMP-3). No share extension (IMPORT.md OQ-11).
@@ -78,17 +79,18 @@ targets:
               - public.plain-text
         LSSupportsOpeningDocumentsInPlace: true
         NSCameraUsageDescription: >-
-          Finance Tracker uses the camera to photograph receipts. Photos and the text read from
+          My Private Tally uses the camera to photograph receipts. Photos and the text read from
           them are processed and stored only on this iPhone and never leave the device.
         NSPhotoLibraryUsageDescription: >-
-          Finance Tracker lets you pick a receipt photo from your library. The image is copied
+          My Private Tally lets you pick a receipt photo from your library. The image is copied
           into the app's private storage on this iPhone and never leaves the device.
         NSFaceIDUsageDescription: >-
-          Finance Tracker can use Face ID to lock the app. Face ID is handled by iOS; no
+          My Private Tally can use Face ID to lock the app. Face ID is handled by iOS; no
           biometric or financial data ever leaves the device.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker
+        CODE_SIGN_STYLE: Automatic
+        PRODUCT_BUNDLE_IDENTIFIER: com.codizard.financetracker
         PRODUCT_NAME: FinanceTracker
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
@@ -114,7 +116,7 @@ targets:
         product: FinanceCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.codizard.financetracker.tests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/FinanceTracker.app/FinanceTracker
@@ -136,7 +138,7 @@ targets:
       - target: FinanceTracker
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.codizard.financetracker.uitests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         TEST_TARGET_NAME: FinanceTracker

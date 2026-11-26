@@ -84,7 +84,7 @@ struct ImportExportView: View {
                 Text("Import")
             } footer: {
                 Text("Bank, card and app exports (Monarch, Mint, …), brokerage positions files and spreadsheets saved as CSV. "
-                     + "You can pick several files at once, or open a file in Finance Tracker from Mail, Files or AirDrop. "
+                     + "You can pick several files at once, or open a file in My Private Tally from Mail, Files or AirDrop. "
                      + "You'll see exactly what changes before anything is added.")
             }
 

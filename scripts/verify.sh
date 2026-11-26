@@ -13,9 +13,11 @@ step() { printf '\n== %s\n' "$1"; }
 
 step "Tenets: no networking, analytics or third-party code"
 # Any of these in app/core sources would break "no network calls / no SDKs" (PRIVACY.md).
-# Comment lines are ignored (docs may mention what is deliberately NOT used).
+# Comment lines are ignored (docs may mention what is deliberately NOT used). The one URL allowed
+# below is a user-initiated link to the public privacy policy; the app itself makes no request.
 if grep -rnE 'URLSession|URLRequest|import Network|NWConnection|https?://|import CloudKit|cloudKitDatabase: *\.(private|automatic)|import Firebase|import Alamofire' \
-     App/Sources Packages/FinanceCore/Sources | grep -vE '^[^:]+:[0-9]+: *///?'; then
+     App/Sources Packages/FinanceCore/Sources | grep -vE '^[^:]+:[0-9]+: *///?' \
+     | grep -vF 'https://codizard.github.io/finance-tracker-privacy/'; then
   echo "FAIL: networking or third-party API found above"; exit 1
 fi
 if grep -nE '^\s*(url|github|exact|from):' project.yml Packages/FinanceCore/Package.swift 2>/dev/null; then
@@ -83,7 +85,7 @@ fi
 # The DEBUG hook may only write into its own throwaway suite, never the app's own defaults.
 HOOK=$(awk '/static var simulatedNewerStore/,/^    }$/' App/Sources/App/LaunchOptions.swift | grep -vE '^[[:space:]]*//')
 if echo "$HOOK" | grep -nE 'UserDefaults\.standard|\.standard\b|UserDefaults[[:space:]]*(\.init)?[[:space:]]*\([[:space:]]*\)' \
-   || ! echo "$HOOK" | grep -q 'UserDefaults(suiteName: "com.shash.financetracker.UITestNewerStore")'; then
+   || ! echo "$HOOK" | grep -q 'UserDefaults(suiteName: "com.codizard.financetracker.UITestNewerStore")'; then
   echo "FAIL: the -UITestNewerStore hook must use only its own suite (GR-13)"; exit 1
 fi
 # Only PersistenceController opens a store (`shared` runs the GR-13 check); in-memory containers

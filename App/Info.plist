@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Finance Tracker</string>
+	<string>My Private Tally</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -44,11 +44,11 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Finance Tracker uses the camera to photograph receipts. Photos and the text read from them are processed and stored only on this iPhone and never leave the device.</string>
+	<string>My Private Tally uses the camera to photograph receipts. Photos and the text read from them are processed and stored only on this iPhone and never leave the device.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Finance Tracker can use Face ID to lock the app. Face ID is handled by iOS; no biometric or financial data ever leaves the device.</string>
+	<string>My Private Tally can use Face ID to lock the app. Face ID is handled by iOS; no biometric or financial data ever leaves the device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Finance Tracker lets you pick a receipt photo from your library. The image is copied into the app's private storage on this iPhone and never leaves the device.</string>
+	<string>My Private Tally lets you pick a receipt photo from your library. The image is copied into the app's private storage on this iPhone and never leaves the device.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

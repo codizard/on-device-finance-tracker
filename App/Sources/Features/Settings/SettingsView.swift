@@ -170,6 +170,9 @@ struct SettingsView: View {
                            "iphone")
                 privacyRow("Export anytime", "Take a CSV or a full backup whenever you like.",
                            "square.and.arrow.up")
+                Link(destination: URL(string: "https://codizard.github.io/finance-tracker-privacy/")!) {
+                    Label("Read the full privacy policy", systemImage: "hand.raised")
+                }
             }
 
             Section("About") {
@@ -189,7 +192,7 @@ struct SettingsView: View {
             Button("Erase all data", role: .destructive) { showEraseStep2 = true }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently deletes everything in Finance Tracker on this iPhone.")
+            Text("This permanently deletes everything in My Private Tally on this iPhone.")
         }
         .alert("Are you absolutely sure?", isPresented: $showEraseStep2) {
             Button("Erase everything", role: .destructive) { eraseAll() }
@@ -240,7 +243,7 @@ struct SettingsView: View {
                     // Turning the lock on must prove the user can unlock, or they could lock themselves out.
                     isAuthenticating = true
                     Task { @MainActor in
-                        let ok = await AppLock.authenticate(reason: "Turn on App Lock for Finance Tracker")
+                        let ok = await AppLock.authenticate(reason: "Turn on App Lock for My Private Tally")
                         isAuthenticating = false
                         if ok {
                             AppSettingsRecord.fetchOrCreate(in: context).appLockEnabled = true
@@ -303,7 +306,7 @@ struct SettingsView: View {
         do {
             try BackupService.eraseAllData(context: context)
             refresh()
-            alert = AlertMessage(title: "All data erased", message: "Finance Tracker is back to a fresh start.")
+            alert = AlertMessage(title: "All data erased", message: "My Private Tally is back to a fresh start.")
         } catch {
             refresh()
             alert = AlertMessage(title: "Erase failed", message: error.localizedDescription)

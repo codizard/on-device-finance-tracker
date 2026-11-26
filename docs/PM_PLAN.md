@@ -1,4 +1,4 @@
-# PM plan — Finance Tracker hands-off experiment
+# PM plan — My Private Tally hands-off experiment
 
 Goal: build the full app (spec Phase 1 + 2, Phase 3 internal parts) hands-off as PM; workers do the
 code. User is evaluating autonomy + reliability. Decide on user's behalf; tenets win; Monarch = UX tiebreaker.

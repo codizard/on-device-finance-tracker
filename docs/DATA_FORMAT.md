@@ -73,7 +73,7 @@ it on its own to choose its format").
 stripped), UTF-16 LE/BE with a BOM, else valid UTF-8, else **Windows-1252** (so Excel's `’` and `€`
 read right). Comma-separated; the header is the first non-blank line; trailing empty columns and
 blank lines are ignored. Refused with a plain message: Excel (`.xlsx`/`.xls`, or zip content), Numbers,
-PDF, a Finance Tracker backup (`backup.json`), binary files, empty files.
+PDF, a My Private Tally backup (`backup.json`), binary files, empty files.
 
 **Detection** (case-, space- and `_`-insensitive header names, any order, extra columns allowed):
 

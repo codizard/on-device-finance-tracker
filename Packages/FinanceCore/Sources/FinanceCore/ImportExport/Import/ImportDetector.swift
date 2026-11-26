@@ -59,7 +59,7 @@ public enum ImportKind: Hashable, Sendable {
     /// network). Shown in the format list and in onboarding's "Bring my data".
     public var howToGet: String {
         switch self {
-        case .transactions(.native): return "Finance Tracker: More → Import / Export → Export transactions (CSV)."
+        case .transactions(.native): return "My Private Tally: More → Import / Export → Export transactions (CSV)."
         case .transactions(.monarch):
             return "Monarch: Settings → Data → Download Transactions (one account: the account → Edit → Download transactions)."
         case .transactions(.mint):
@@ -67,7 +67,7 @@ public enum ImportKind: Hashable, Sendable {
         case .transactions: return ""
         case .positions:
             return "Fidelity, Schwab, Vanguard and others: download your positions (holdings) as CSV on the brokerage's website."
-        case .values(.native): return "Finance Tracker: More → Import / Export → Export values (CSV)."
+        case .values(.native): return "My Private Tally: More → Import / Export → Export values (CSV)."
         case .values(.monarchBalances):
             return "Monarch: Accounts → the summary box → Download CSV (one account: Edit → Download balance history)."
         }

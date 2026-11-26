@@ -1,4 +1,4 @@
-# Finance Tracker
+# My Private Tally
 
 A personal finance tracker for iPhone that keeps everything on the device. You record expenses,
 income and transfers by hand (or by photographing a receipt), and the app gives you balances,
@@ -71,7 +71,7 @@ decisions, backlog). `docs/HANDOFF.md` keeps the device-only smoke test (camera,
   Looks Good, Edit, or Delete, plus Mark All Reviewed. The Transactions list has an
   All | Needs Review filter and a leading swipe to flag or clear a row; saving a transaction in the
   entry form clears its flag.
-- Log Expense shortcut (App Intents): "Log an expense in Finance Tracker" asks for an amount and an
+- Log Expense shortcut (App Intents): "Log an expense in My Private Tally" asks for an amount and an
   optional merchant, uses that merchant's last category and account (else your last-used account),
   saves it on the device and flags it for review.
 - Budgets: monthly limit per category; a parent's budget includes its children. Under / approaching
@@ -144,7 +144,7 @@ open FinanceTracker.xcodeproj
 ```
 
 Pick the `FinanceTracker` scheme and an iPhone simulator, then Run. To run on a device, set your
-signing team on the `FinanceTracker` target (bundle id `com.shash.financetracker`). Re-run
+signing team on the `FinanceTracker` target (bundle id `com.codizard.financetracker`). Re-run
 `xcodegen generate` after adding or removing files; the generated project is git-ignored.
 
 App unit tests (`App/Tests`) run with Product > Test in Xcode.

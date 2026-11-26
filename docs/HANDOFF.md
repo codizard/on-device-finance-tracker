@@ -25,7 +25,7 @@ open FinanceTracker.xcodeproj
 
 In Xcode: scheme `FinanceTracker`, destination an iPhone simulator, Product > Build (⌘B). Then
 Product > Test (⌘U) to run `App/Tests`. For a device, select the `FinanceTracker` target >
-Signing & Capabilities > Team, and change the bundle id if `com.shash.financetracker` is taken.
+Signing & Capabilities > Team, and change the bundle id if `com.codizard.financetracker` is taken.
 
 The `.xcodeproj` is generated and git-ignored; never edit it by hand. After adding or removing a
 file, run `xcodegen generate` again.
@@ -231,7 +231,7 @@ install (delete the app first).
 16. **Bill calendar.** Recurring > Calendar: days with bills show dots; tap a day to list its
     bills; tap a bill to open its rule; previous/next month buttons work.
 17. **Log Expense shortcut (device, plus simulator via the Shortcuts app).** With the app open on
-    the Transactions list, run "Log an expense in Finance Tracker" from Siri or Shortcuts: give an
+    the Transactions list, run "Log an expense in My Private Tally" from Siri or Shortcuts: give an
     amount and "Costco" → the dialog says "Logged …"; switch back to the app and the new row is
     already in the list, flagged for review, with Costco's last category and account. Run it again
     with the app force-quit: the row is there on next launch. Try amount 0: it is refused.
@@ -264,7 +264,7 @@ permanently drops every holding and every remembered positions-file mapping; bac
 (schemaVersion 4, which a 0.4 app refuses) and restore with a P2a+ build.
 **From the store-generation build on (GR-13, 2026-10-15; generation 5)** an older build REFUSES a
 newer store instead of dropping data: it shows "Nothing has been changed. Your data was saved by a
-newer version of Finance Tracker. Install that version to open it." and opens nothing (the Log
+newer version of My Private Tally. Install that version to open it." and opens nothing (the Log
 Expense shortcut says the same and logs nothing); reinstall the newer build and everything is
 there. This only protects from this build on: builds made BEFORE it (0.3, 0.4/P1, P2a without the
 marker) have no check and still silently drop newer data — back up first whenever one of those

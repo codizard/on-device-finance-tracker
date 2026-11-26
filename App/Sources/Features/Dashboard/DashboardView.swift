@@ -123,7 +123,7 @@ struct DashboardView: View {
             if !context.hasTransactions {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Welcome to Finance Tracker")
+                        Text("Welcome to My Private Tally")
                             .font(.headline)
                             .accessibilityIdentifier("dashboard.welcome")
                         Text("Everything stays on this iPhone. Add your first transaction to see your month at a glance.")

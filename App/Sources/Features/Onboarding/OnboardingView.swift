@@ -130,7 +130,7 @@ struct OnboardingView: View {
                         .font(.system(size: heroIconSize))
                         .foregroundStyle(.tint)
                         .accessibilityHidden(true)
-                    Text("Welcome to Finance Tracker")
+                    Text("Welcome to My Private Tally")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text("Track spending, bills and budgets — privately.")
@@ -310,7 +310,7 @@ struct OnboardingView: View {
                 Text("Bring my data")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text("Choose the file you exported from your old app. Finance Tracker recognises it, shows what will be "
+                Text("Choose the file you exported from your old app. My Private Tally recognises it, shows what will be "
                      + "added — accounts, categories, transactions — and adds nothing until you tap Import.")
                     .foregroundStyle(.secondary)
                 Button {
@@ -331,7 +331,7 @@ struct OnboardingView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    Text("You can also open a file in Finance Tracker from Mail, Files or AirDrop, and pick several files at once.")
+                    Text("You can also open a file in My Private Tally from Mail, Files or AirDrop, and pick several files at once.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

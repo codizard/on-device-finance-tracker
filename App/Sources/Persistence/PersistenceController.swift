@@ -157,7 +157,7 @@ enum StoreOpenError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .writtenByNewerVersion(found, supported):
-            return "The data store was written by a newer version of Finance Tracker (store generation \(found); this version supports up to \(supported))."
+            return "The data store was written by a newer version of My Private Tally (store generation \(found); this version supports up to \(supported))."
         }
     }
 }

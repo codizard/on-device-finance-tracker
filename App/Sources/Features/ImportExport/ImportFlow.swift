@@ -16,7 +16,7 @@ struct ImportQuestion: Identifiable {
     let id = UUID()
     let file: ImportService.PickedFile
     let candidates: [ImportCandidate]
-    /// "Finance Tracker doesn't know this file's layout yet…" with the first line, or a missing-columns message.
+    /// "My Private Tally doesn't know this file's layout yet…" with the first line, or a missing-columns message.
     let message: String
 
     /// Candidates first, then the rest of the list.
@@ -50,7 +50,7 @@ final class ImportFlowModel: ObservableObject {
         return types
     }()
 
-    static let unknownLayoutMessage = "Finance Tracker doesn't know this file's layout yet. It needs at least a date, "
+    static let unknownLayoutMessage = "My Private Tally doesn't know this file's layout yet. It needs at least a date, "
         + "an amount and a description column."
 
     /// The file picker, or — in a DEBUG test run with `-UITestImportFile` — that file.

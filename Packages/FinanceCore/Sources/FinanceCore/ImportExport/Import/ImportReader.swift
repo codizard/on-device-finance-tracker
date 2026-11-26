@@ -37,9 +37,9 @@ public enum ImportRefusal: Error, Hashable, Sendable {
             return "Statements in PDF can't be imported. On your bank's website, download your activity as CSV "
                 + "(sometimes called 'spreadsheet' or 'Excel')."
         case .backup:
-            return "This is a Finance Tracker backup. To use it, choose Restore from backup… (it replaces everything in the app)."
+            return "This is a My Private Tally backup. To use it, choose Restore from backup… (it replaces everything in the app)."
         case .notText:
-            return "Finance Tracker can't read this file. Choose a CSV file (text with columns separated by commas)."
+            return "My Private Tally can't read this file. Choose a CSV file (text with columns separated by commas)."
         }
     }
 }

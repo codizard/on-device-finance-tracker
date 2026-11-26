@@ -2,7 +2,7 @@
 
 New session? Start with `SESSION_HANDOFF.md` (state, pending tasks, learnings).
 
-Read this first. It is the working manual for agents (and humans) developing Finance Tracker.
+Read this first. It is the working manual for agents (and humans) developing My Private Tally.
 Design contract: `ARCHITECTURE.md`. Product intent and decisions: `PRODUCT.md`. Formats: `DATA_FORMAT.md`.
 
 ## The loop
@@ -132,7 +132,7 @@ mechanical part (no networking APIs, no remote packages).
 
 ## Sign-off reviewer prompt (template)
 
-> You are the sign-off reviewer for Finance Tracker (iOS, SwiftUI, local-only). Repo:
+> You are the sign-off reviewer for My Private Tally (iOS, SwiftUI, local-only). Repo:
 > `<path>`. Read `docs/AGENT_GUIDE.md`, `docs/PRODUCT.md` (latest decisions) and
 > `docs/ARCHITECTURE.md` (hard rules). Review `git diff <base>..HEAD` (or the working tree).
 > Run `scripts/verify.sh` and look at the screenshots in `.build/ui-snaps/latest` (use

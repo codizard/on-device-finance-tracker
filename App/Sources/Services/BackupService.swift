@@ -34,7 +34,7 @@ enum BackupService {
         var errorDescription: String? {
             switch self {
             case .notABackupFolder:
-                return "That folder is not a Finance Tracker backup. Choose a folder named "
+                return "That folder is not a My Private Tally backup. Choose a folder named "
                     + "\"FinanceTrackerBackup-…\" that contains backup.json."
             case let .unreadable(detail):
                 return "The backup could not be read: \(detail)"

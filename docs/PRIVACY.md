@@ -56,6 +56,10 @@ The app does not exclude its files from the system's own device backup. If you h
 or Finder/iTunes backups turned on, iOS includes this app's data in those backups, as it does for
 any app; that is Apple's backup, not something the app sends.
 
+`App/Resources/PrivacyInfo.xcprivacy` declares the app-only `UserDefaults` use and file metadata
+access needed for its private import inbox and files the user selects. It declares no collected
+data and no tracking, matching the app's on-device-only behavior.
+
 ## Nothing is transmitted
 
 There is no networking code. This was checked (again for 0.2.0) by searching every Swift file in

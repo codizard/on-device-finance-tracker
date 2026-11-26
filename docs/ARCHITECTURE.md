@@ -1,4 +1,4 @@
-# Finance Tracker — Architecture & Decisions (v0.1)
+# My Private Tally — Architecture & Decisions (v0.1)
 
 Source spec: `personal_finance_tracker_spec_v0_1.pdf` (tenets: privacy first, offline first,
 user owns data, free, local by default, low friction, everything in repo). UX reference: Monarch
@@ -37,7 +37,7 @@ docs/                           ARCHITECTURE, DATA_FORMAT, PRIVACY, HANDOFF
 scripts/verify-linux.sh         swift test + swiftc -parse on every app file
 ```
 Build on a Mac: `brew install xcodegen && xcodegen generate && open FinanceTracker.xcodeproj`.
-Bundle id `com.shash.financetracker`, display name "Finance Tracker".
+Bundle id `com.codizard.financetracker`, display name "My Private Tally".
 
 ## Domain contract (FinanceCore value types, all `Codable, Hashable, Identifiable, Sendable`, id = UUID)
 - `TransactionType`: expense, income, transfer.

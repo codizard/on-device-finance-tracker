@@ -233,7 +233,7 @@ enum ImportService {
                 case let .use(k): kind = k
                 case let .ask(candidates):
                     if several {
-                        return .failed("Finance Tracker doesn't know the layout of \(file.fileName). Import it on its own to "
+                        return .failed("My Private Tally doesn't know the layout of \(file.fileName). Import it on its own to "
                                        + "choose its format.")
                     }
                     return .ask(file, candidates: candidates, firstLine: table.firstLine)
