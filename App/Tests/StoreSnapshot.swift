@@ -27,7 +27,7 @@ enum StoreSnapshot {
         s["accounts"] = try rows(AccountRecord.self, id: \.id) { r in
             ["name": r.name, "typeRaw": r.typeRaw, "openingBalance": r.openingBalance, "isArchived": r.isArchived,
              "sortOrder": r.sortOrder, "isSample": r.isSample, "createdAt": r.createdAt, "ownerRaw": r.ownerRaw,
-             "investmentKindRaw": r.investmentKindRaw, "positionsImportKey": r.positionsImportKey]
+             "investmentKindRaw": r.investmentKindRaw, "positionsImportKey": r.positionsImportKey, "institution": r.institution]
         }
         s["categories"] = try rows(CategoryRecord.self, id: \.id) { r in
             ["name": r.name, "parentId": r.parentId, "symbolName": r.symbolName, "colorHex": r.colorHex,

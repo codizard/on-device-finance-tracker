@@ -21,6 +21,9 @@ struct ImportExportView: View {
     @State private var isImporting = false
 
     @State private var pendingRestore: PendingRestore?
+    /// A restore's result, shown once the Restore preview has gone (an alert set while the sheet is
+    /// dismissing is lost — AB2's list fix).
+    @State private var alertAfterSheet: AlertMessage?
 
     // "Import a file…" (IMP-1): one flow for transactions, positions and values files.
     @StateObject private var importFlow = ImportFlowModel()
@@ -30,13 +33,27 @@ struct ImportExportView: View {
     @State private var isConfirmingUndo = false
     @State private var positionsResult: String?
     @State private var valuesResult: String?
+    /// BUDIMP1: a budget import's result line; `budgetImports` re-reads its Undo.
+    @State private var budgetsResult: String?
+    @State private var budgetImports = 0
+    /// ACC-18: the last values export's result line, and the line waiting for the export to finish.
+    @State private var valuesExportResult: String?
+    @State private var pendingValuesResult: String?
+    @State private var balancesExportResult: String?
+    @State private var pendingBalancesResult: String?
 
     @State private var alert: AlertMessage?
     @State private var isWorking = false
+    @ObservedObject private var autoBackup = AutoBackupModel.shared
 
     var body: some View {
         Form {
             Section {
+                // MOVE1: the guided checklist per old app (the same import flow, step by step).
+                NavigationLink(value: MoveRoute.checklist) {
+                    Label("Move from another app…", systemImage: "list.number")
+                }
+                .accessibilityIdentifier("importExport.move")
                 Button {
                     importFlow.pick(present: {
                         importMode = .file
@@ -46,6 +63,12 @@ struct ImportExportView: View {
                     Label("Import a file…", systemImage: "square.and.arrow.down")
                 }
                 .accessibilityIdentifier("importExport.importFile")
+                // IMP-35: cells copied from a spreadsheet, read only through the system paste control.
+                PasteButton(payloadType: String.self) { strings in
+                    let text = strings.joined(separator: "\n")
+                    Task { @MainActor in importFlow.paste(text, context: context) }
+                }
+                .accessibilityIdentifier("importExport.paste")
                 if let importResult {
                     Text(importResult.resultLine)
                         .font(.footnote)
@@ -59,6 +82,19 @@ struct ImportExportView: View {
                             Text(line).font(.footnote)
                         }
                         .accessibilityIdentifier("importExport.recurringHint")
+                    }
+                    if let line = importResult.sortLine {
+                        // SORT1: only the rows this import added without a category.
+                        NavigationLink {
+                            SortUncategorizedView(only: Set(importResult.uncategorizedIds))
+                        } label: {
+                            Text(line).font(.footnote)
+                        }
+                        .accessibilityIdentifier("importExport.sortUncategorized")
+                    }
+                    if let line = importResult.namesLine {
+                        Text(line).font(.footnote)
+                            .accessibilityIdentifier("importExport.namesHint")
                     }
                 } else if let undoRecord {
                     Button(ImportService.undoLine(undoRecord)) { isConfirmingUndo = true }
@@ -80,12 +116,15 @@ struct ImportExportView: View {
                         .font(.footnote)
                         .accessibilityIdentifier("importExport.valuesResult")
                 }
+                BudgetImportResultRows(resultLine: budgetsResult, refresh: budgetImports, identifierPrefix: "importExport")
             } header: {
                 Text("Import")
             } footer: {
-                Text("Bank, card and app exports (Monarch, Mint, …), brokerage positions files and spreadsheets saved as CSV. "
-                     + "You can pick several files at once, or open a file in My Private Tally from Mail, Files or AirDrop. "
-                     + "You'll see exactly what changes before anything is added.")
+                Text("Bank, card and app exports (Monarch, Mint, …), brokerage positions files, budgets (YNAB, Monarch, a sheet) "
+                     + "and spreadsheets saved as CSV — "
+                     + "for any other layout you tell the app which column is which, once. Paste copies cells from Numbers, "
+                     + "Excel or Google Sheets. You can pick several files at once, or open a file in Finance Tracker from Mail, "
+                     + "Files or AirDrop. You'll see exactly what changes before anything is added.")
             }
 
             Section {
@@ -94,10 +133,38 @@ struct ImportExportView: View {
                 } label: {
                     Label("Export transactions (CSV)", systemImage: "tablecells")
                 }
+                Button {
+                    exportWorkbook()
+                } label: {
+                    Label("Export everything (Excel workbook)", systemImage: "square.grid.3x3")
+                }
+                .accessibilityIdentifier("importExport.exportWorkbook")
             } header: {
                 Text("Export")
             } footer: {
-                Text("A spreadsheet of every transaction. Opens in Numbers, Excel or Google Sheets.")
+                Text("A spreadsheet of every transaction. Opens in Numbers, Excel or Google Sheets. The Excel workbook "
+                     + "has everything in one file: transactions, accounts, balances, values, holdings, budgets and "
+                     + "categories, one sheet each.")
+            }
+
+            Section {
+                Button {
+                    exportBalances()
+                } label: {
+                    Label("Export balances (CSV)", systemImage: "tablecells")
+                }
+                .accessibilityIdentifier("importExport.exportBalances")
+                if let balancesExportResult {
+                    Text(balancesExportResult)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("importExport.balancesExportResult")
+                }
+            } header: {
+                Text("Balances")
+            } footer: {
+                Text("A spreadsheet of every balance update you entered or read from a screenshot (checking, "
+                     + "savings, cards, loans, property). What you owe on a card or loan is negative.")
             }
 
             Section {
@@ -107,6 +174,13 @@ struct ImportExportView: View {
                     Label("Export values (CSV)", systemImage: "tablecells")
                 }
                 .accessibilityIdentifier("importExport.exportValues")
+                if let valuesExportResult {
+                    // ACC-18: what the values file holds, and that balance updates stay in backups.
+                    Text(valuesExportResult)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("importExport.valuesExportResult")
+                }
                 Button {
                     exportHoldings()
                 } label: {
@@ -116,8 +190,9 @@ struct ImportExportView: View {
             } header: {
                 Text("Investments")
             } footer: {
-                Text("Spreadsheets of every account value and holding. To bring in a positions file from your brokerage "
-                     + "or a file of dated values, use Import a file… above.")
+                Text("Spreadsheets of every investment value and holding (balance updates of other accounts are in "
+                     + "Export balances). To bring in a positions file from your brokerage or a file of dated values, use "
+                     + "Import a file… above.")
             }
 
             Section {
@@ -127,6 +202,8 @@ struct ImportExportView: View {
                     Label("Back up everything…", systemImage: "externaldrive.badge.checkmark")
                 }
                 Button {
+                    // `-UITestRestoreFolder` (DEBUG): the folder picker is skipped.
+                    if let url = LaunchOptions.restoreFolder { prepareRestore(from: url); return }
                     importMode = .backup
                     isImporting = true
                 } label: {
@@ -136,7 +213,9 @@ struct ImportExportView: View {
                 Text("Backup")
             } footer: {
                 Text("A backup is a folder with all your data and receipt photos. Save it to Files or iCloud Drive. "
-                     + "Restoring replaces everything currently in the app.")
+                     + "Restoring replaces everything currently in the app. "
+                     + autoBackup.text.importExportLine(enabled: autoBackup.enabled, status: autoBackup.status))
+                    .accessibilityIdentifier("importExport.backupFooter")
             }
         }
         .navigationTitle("Import / Export")
@@ -144,7 +223,10 @@ struct ImportExportView: View {
         .overlay {
             if isWorking { ProgressView() }
         }
-        .onAppear { undoRecord = ImportService.lastUndo() }
+        .onAppear {
+            undoRecord = ImportService.lastUndo()
+            autoBackup.reload()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataReplaced)) { _ in
             undoRecord = ImportService.lastUndo()
             if undoRecord == nil, importResult != nil { importResult = nil }
@@ -156,6 +238,12 @@ struct ImportExportView: View {
             defaultFilename: exportFilename
         ) { result in
             exportPayload = nil
+            if case .success = result {
+                valuesExportResult = pendingValuesResult
+                balancesExportResult = pendingBalancesResult
+            }
+            pendingValuesResult = nil
+            pendingBalancesResult = nil
             if case let .failure(error) = result, !Self.isUserCancel(error) {
                 alert = AlertMessage(title: "Export failed", message: error.localizedDescription)
             }
@@ -182,11 +270,21 @@ struct ImportExportView: View {
             undoResult = nil
             importResult = result
             undoRecord = ImportService.lastUndo()
-            announce(result.resultLine + (result.recurringLine.map { " " + $0 } ?? ""))
-        }, onPositionsImported: { positionsResult = $0 }, onValuesImported: { valuesResult = $0 })
-        .sheet(item: $pendingRestore) { pending in
-            RestorePreviewView(pending: pending) {
-                restore(pending)
+            announce(result.resultLine + (result.recurringLine.map { " " + $0 } ?? "") + (result.namesLine.map { " " + $0 } ?? ""))
+        }, onPositionsImported: { positionsResult = $0 }, onValuesImported: { valuesResult = $0 },
+           onBudgetsImported: { line in
+            budgetsResult = line
+            budgetImports += 1
+        })
+        .sheet(item: $pendingRestore, onDismiss: {
+            // One presentation after another: the result alert once the preview has gone.
+            if let message = alertAfterSheet {
+                alertAfterSheet = nil
+                alert = message
+            }
+        }) { pending in
+            RestorePreviewView(pending: pending) { hold in
+                restore(pending, hold: hold)
             }
         }
         .confirmationDialog("Undo the last import?", isPresented: $isConfirmingUndo, titleVisibility: .visible,
@@ -226,19 +324,21 @@ struct ImportExportView: View {
 
     private func exportCSV() {
         do {
-            let transactions = try context.fetch(
-                FetchDescriptor<TransactionRecord>(sortBy: [SortDescriptor(\TransactionRecord.date)])
-            )
-            let accounts = try context.fetch(FetchDescriptor<AccountRecord>())
-            let categories = try context.fetch(FetchDescriptor<CategoryRecord>())
-            let csv = TransactionCSV.export(
-                transactions: transactions.toDomain(),
-                accounts: accounts.toDomain(),
-                categories: categories.toDomain(),
-                calendar: Self.calendar
-            )
+            // The backup's scope: sample transactions left out (AB-8, one export scope).
+            let csv = BackupService.transactionsCSV(try BackupService.makeDocument(context: context), calendar: Self.calendar)
             exportPayload = .csv(CSVFileDocument(text: csv))
-            exportFilename = "finance-transactions-\(BackupService.dayStamp()).csv"
+            exportFilename = BackupService.transactionsFileName()
+            isExporting = true
+        } catch {
+            alert = AlertMessage(title: "Export failed", message: error.localizedDescription)
+        }
+    }
+
+    /// XLSX1: every sheet in one `.xlsx` (the backup's scope: sample data left out). Reads only.
+    private func exportWorkbook() {
+        do {
+            exportPayload = .workbook(WorkbookFileDocument(data: try WorkbookExport.make(context: context, calendar: Self.calendar)))
+            exportFilename = WorkbookExport.fileName()
             isExporting = true
         } catch {
             alert = AlertMessage(title: "Export failed", message: error.localizedDescription)
@@ -259,8 +359,25 @@ struct ImportExportView: View {
 
     private func exportValues() {
         do {
-            exportPayload = .csv(CSVFileDocument(text: try ValuesImportService.valuesCSV(context: context, calendar: Self.calendar)))
+            let export = try ValuesImportService.valuesExport(context: context, calendar: Self.calendar)
+            exportPayload = .csv(CSVFileDocument(text: export.csv))
             exportFilename = ValuesImportService.valuesFileName()
+            pendingValuesResult = export.resultLine
+            valuesExportResult = nil
+            isExporting = true
+        } catch {
+            alert = AlertMessage(title: "Export failed", message: error.localizedDescription)
+        }
+    }
+
+    private func exportBalances() {
+        do {
+            let export = try ValuesImportService.balancesExport(context: context, calendar: Self.calendar)
+            exportPayload = .csv(CSVFileDocument(text: export.csv))
+            exportFilename = ValuesImportService.balancesFileName()
+            pendingBalancesResult = export.resultLine
+            pendingValuesResult = nil
+            balancesExportResult = nil
             isExporting = true
         } catch {
             alert = AlertMessage(title: "Export failed", message: error.localizedDescription)
@@ -290,23 +407,22 @@ struct ImportExportView: View {
         }
     }
 
-    private func restore(_ pending: PendingRestore) {
+    private func restore(_ pending: PendingRestore, hold: DataOperationGate.Hold?) {
         isWorking = true
         defer { isWorking = false }
         do {
-            try BackupService.restore(pending.package, context: context)
-            pendingRestore = nil
-            alert = AlertMessage(title: "Restore complete",
-                                 message: "Your data was replaced with the backup from \(pending.folderName).")
+            try BackupService.restore(pending.package, context: context, hold: hold)
+            alertAfterSheet = AlertMessage(title: "Restore complete",
+                                           message: "Your data was replaced with the backup from \(pending.folderName).")
         } catch let error as BackupService.RestoreError {
             // RestoreError's text states exactly what state the data is in (kept vs. partly restored).
-            pendingRestore = nil
-            alert = AlertMessage(title: error.isPartial ? "Restore incomplete" : "Restore failed",
-                                 message: error.localizedDescription)
+            alertAfterSheet = AlertMessage(title: error.isPartial ? "Restore incomplete" : "Restore failed",
+                                           message: error.localizedDescription)
         } catch {
-            pendingRestore = nil
-            alert = AlertMessage(title: "Restore failed", message: error.localizedDescription)
+            alertAfterSheet = AlertMessage(title: "Restore failed", message: error.localizedDescription)
         }
+        // Set after the result: the sheet's onDismiss shows it.
+        pendingRestore = nil
     }
 
     // MARK: - Helpers
@@ -340,9 +456,14 @@ struct PendingRestore: Identifiable {
 
 struct RestorePreviewView: View {
     let pending: PendingRestore
-    let onRestore: () -> Void
+    /// Replaces the data. `hold`: the gate the before-restore backup was written under (AB2, N7) —
+    /// nil when there was none (automatic backup off, or "Restore Anyway" after it failed).
+    let onRestore: (DataOperationGate.Hold?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
     @State private var isConfirming = false
+    @StateObject private var beforeChange = BeforeChangeFlow()
+    @ObservedObject private var autoBackup = AutoBackupModel.shared
 
     private var document: BackupDocument { pending.package.document }
 
@@ -365,7 +486,13 @@ struct RestorePreviewView: View {
                     if !document.holdings.isEmpty {
                         LabeledContent("Holdings", value: "\(document.holdings.count)")
                     }
-                    LabeledContent("Receipt photos", value: "\(pending.package.receipts.count)")
+                    LabeledContent("Receipt photos", value: "\(pending.package.receiptCount)")
+                    if let note = document.unknownTypeNote {
+                        // A newer build's account type: restored as it is, shown as Other (ACC-GR-10).
+                        Text(note)
+                            .font(.footnote)
+                            .accessibilityIdentifier("restore.unknownTypes")
+                    }
                 }
                 if !pending.package.missingReceipts.isEmpty {
                     Section {
@@ -390,11 +517,25 @@ struct RestorePreviewView: View {
             }
             .confirmationDialog("Replace all data with this backup?", isPresented: $isConfirming,
                                 titleVisibility: .visible) {
-                Button("Replace all data", role: .destructive) { onRestore() }
+                Button("Replace all data", role: .destructive) {
+                    // AB2 (B8): a pinned backup of the current data first, then the replace.
+                    beforeChange.run(.beforeRestore, container: context.container, change: onRestore)
+                }
+                .accessibilityIdentifier("restore.confirmReplace")
+                if !autoBackup.protectsChanges {
+                    // N7: automatic backup off → the manual save sheet, then this question again.
+                    Button(AutoBackupText.backUpFirstButton) {
+                        beforeChange.exportManual(context: context) { isConfirming = true }
+                    }
+                    .accessibilityIdentifier("restore.backUpFirst")
+                }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Your current data will be permanently deleted.")
+                Text(autoBackup.protectsChanges
+                     ? "Your current data will be permanently deleted. A backup of it is saved to your backup folder first."
+                     : "Your current data will be permanently deleted.")
             }
+            .beforeChangeBackup(beforeChange, erase: false)
         }
     }
 }

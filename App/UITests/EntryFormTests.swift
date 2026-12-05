@@ -71,7 +71,7 @@ final class EntryFormTests: FinanceUITestCase {
         wait(id("entry.scanReceipt")).tap()
         takeFixturePhoto()
         let merchant = wait(id("entry.merchant"))
-        merchant.tap()
+        focus(merchant)
         merchant.typeText(" Downtown")
         XCTAssertTrue(id("entry.receipt").label.contains("Filled amount, date and category"), id("entry.receipt").label)
     }
@@ -174,8 +174,8 @@ final class EntryFormTests: FinanceUITestCase {
         takeFixturePhoto()
         wait(id("entry.receiptOptions")).tap()
         wait(app.buttons["Replace Receipt"]).tap()
-        wait(app.navigationBars["Scan Receipt"]).buttons["Cancel"].tap()
-        waitGone(app.navigationBars["Scan Receipt"])
+        let scan = wait(app.navigationBars["Scan Receipt"])
+        tapUntilGone(scan.buttons["Cancel"], scan)
         XCTAssertTrue(id("entry.amount").exists, "form must stay open")
         XCTAssertEqual(value(of: id("entry.amount")), "$13.03")
     }

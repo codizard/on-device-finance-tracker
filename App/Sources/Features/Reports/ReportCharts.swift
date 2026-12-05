@@ -11,21 +11,32 @@ import FinanceCore
 // `chartXAxis`/`chartYAxis` with `AxisMarks(values:)`, `AxisValueLabel(format:centered:)`.
 
 enum ChartAxisFormat {
-    /// "1.2K", "35K" — compact so axis labels never truncate. Currency is shown in rows/headers.
-    static func compact(_ value: Double) -> String {
-        value.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))
+    /// "$1.2K", "$35K" — compact so axis labels never truncate, with the currency like every other
+    /// amount in the app (F1).
+    static func compact(_ value: Double, currencyCode: String = Money.defaultCurrencyCode,
+                        locale: Locale = .current) -> String {
+        if #available(iOS 18, *) {
+            return value.formatted(.currency(code: currencyCode).notation(.compactName)
+                .precision(.significantDigits(1...3)).locale(locale))
+        }
+        // iOS 17 has no compact currency style: the symbol in front of the compact number.
+        let magnitude = abs(value).formatted(.number.notation(.compactName).precision(.significantDigits(1...3))
+            .locale(locale))
+        return (value < 0 ? "-" : "") + AmountField.currencySymbol(for: currencyCode) + magnitude
     }
 }
 
-/// Y axis with compact numeric labels, shared by all bar/line charts.
-private struct CompactYAxis: ViewModifier {
+/// Y axis with compact numeric labels, shared by all bar/line charts (Reports and the A1 trend charts).
+struct CompactYAxis: ViewModifier {
+    let currencyCode: String
+
     func body(content: Content) -> some View {
         content.chartYAxis {
             AxisMarks(position: .leading) { value in
                 AxisGridLine()
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text(ChartAxisFormat.compact(number))
+                        Text(ChartAxisFormat.compact(number, currencyCode: currencyCode))
                     }
                 }
             }
@@ -34,7 +45,7 @@ private struct CompactYAxis: ViewModifier {
 }
 
 /// X axis with month labels; thins labels to every other month for long ranges.
-private struct MonthXAxis: ViewModifier {
+struct MonthXAxis: ViewModifier {
     let monthCount: Int
 
     func body(content: Content) -> some View {
@@ -47,8 +58,8 @@ private struct MonthXAxis: ViewModifier {
     }
 }
 
-private extension View {
-    func compactYAxis() -> some View { modifier(CompactYAxis()) }
+extension View {
+    func compactYAxis(currencyCode: String) -> some View { modifier(CompactYAxis(currencyCode: currencyCode)) }
     func monthXAxis(monthCount: Int) -> some View { modifier(MonthXAxis(monthCount: monthCount)) }
 
     /// VoiceOver: the chart reads as one group with a spoken summary; its marks (each labelled with
@@ -152,7 +163,7 @@ struct MonthlySpendingChart: View {
         }
         .chartSummary(summary)
         .monthXAxis(monthCount: points.count)
-        .compactYAxis()
+        .compactYAxis(currencyCode: currencyCode)
         .frame(height: 240)
         .padding(.vertical, 8)
     }
@@ -220,7 +231,7 @@ struct IncomeExpenseChart: View {
         ])
         .chartLegend(position: .bottom, alignment: .leading)
         .monthXAxis(monthCount: points.count)
-        .compactYAxis()
+        .compactYAxis(currencyCode: currencyCode)
         .frame(height: 260)
         .padding(.vertical, 8)
     }
@@ -258,7 +269,7 @@ struct AccountBalancesChart: View {
         .chartSummary(summary)
         .chartLegend(position: .bottom, alignment: .leading)
         .monthXAxis(monthCount: series.first?.points.count ?? 0)
-        .compactYAxis()
+        .compactYAxis(currencyCode: currencyCode)
         .frame(height: 260)
         .padding(.vertical, 8)
     }
@@ -277,10 +288,15 @@ struct NetWorthChart: View {
     }
 
     var body: some View {
+        // The ONE y-axis rule of every balance chart (`BalanceTrend.chartDomain`, A2 NIT): near the
+        // data like the Accounts page, so the same months look the same in both. The area fills from
+        // the bottom of that domain, not from $0.
+        let domain = BalanceTrend.chartDomain(points)
         Chart(points) { point in
             AreaMark(
                 x: .value("Month", point.month, unit: .month),
-                y: .value("Net worth", ChartValue.of(point.balance))
+                yStart: .value("Net worth", domain.lowerBound),
+                yEnd: .value("Net worth", ChartValue.of(point.balance))
             )
             .foregroundStyle(
                 LinearGradient(
@@ -303,8 +319,9 @@ struct NetWorthChart: View {
             .accessibilityValue(ChartSpeech.money(point.balance, currencyCode))
         }
         .chartSummary(summary)
+        .chartYScale(domain: domain)
         .monthXAxis(monthCount: points.count)
-        .compactYAxis()
+        .compactYAxis(currencyCode: currencyCode)
         .frame(height: 240)
         .padding(.vertical, 8)
     }

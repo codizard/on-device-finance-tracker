@@ -48,16 +48,41 @@ final class SampleDataTests: XCTestCase {
 
     func testAccountsAndShape() {
         let s = generate()
-        XCTAssertEqual(s.accounts.map(\.name), ["Checking", "Savings", "Credit Card", "Cash", "Brokerage", "401(k)"])
-        XCTAssertEqual(s.accounts.map(\.openingBalance), [2400, 8000, 0, 60, 0, 0])
-        XCTAssertEqual(s.accounts.map(\.type), [.checking, .savings, .creditCard, .cash, .investment, .investment])
-        XCTAssertEqual(s.accounts.map(\.investmentKind), [nil, nil, nil, nil, .brokerage, .retirement401k])
+        XCTAssertEqual(s.accounts.map(\.name), ["Checking", "Savings", "Credit Card", "Cash", "Brokerage", "401(k)",
+                                                "Rocket Mortgage", "Home"])
+        XCTAssertEqual(s.accounts.map(\.openingBalance), [2400, 8000, 0, 60, 0, 0, 0, 0])
+        XCTAssertEqual(s.accounts.map(\.type), [.checking, .savings, .creditCard, .cash, .investment, .investment, .loan, .property])
+        XCTAssertEqual(s.accounts.map(\.investmentKindRaw), ["", "", "", "", "brokerage", "retirement401k", "mortgage", "home"])
+        XCTAssertEqual(s.accounts.map(\.institution), ["", "", "", "", "", "", "Rocket Mortgage", ""])
         XCTAssertGreaterThan(s.transactions.count, 250)
         XCTAssertEqual(Set(s.transactions.map(\.id)).count, s.transactions.count)
 
         let first = s.transactions.map(\.date).min()!
         XCTAssertEqual(TestSupport.ymd(first), "2026-05-01")    // current month + 5 before
         XCTAssertLessThanOrEqual(s.transactions.map(\.date).max()!, asOf)
+    }
+
+    /// A3 (ACC-26): the sample mortgage owes $312,400 at the start and $710 less at each monthly
+    /// statement (balance updates, stored negative); the home has two estimates; the monthly mortgage
+    /// payment stays an expense from checking (D-2) — nothing is transferred into either account.
+    func testSampleMortgageAndHome() {
+        let s = generate()
+        XCTAssertEqual(generate().valuations, s.valuations, "deterministic")
+        let mortgage = s.accounts.first { $0.type == .loan }!
+        let home = s.accounts.first { $0.type == .property }!
+        let owed = s.valuations.filter { $0.accountId == mortgage.id }.sorted { $0.date < $1.date }
+        XCTAssertEqual(owed.count, 6)
+        XCTAssertTrue(owed.allSatisfy { $0.family == .balance })
+        XCTAssertEqual(owed.map(\.value), (0..<6).map { -312_400 + Decimal($0) * 710 })
+        let estimates = s.valuations.filter { $0.accountId == home.id }
+        XCTAssertEqual(estimates.map(\.value), [485_000, 492_500])
+        XCTAssertTrue(s.transactions.allSatisfy { ![mortgage.id, home.id].contains($0.accountId) && ![mortgage.id, home.id].contains($0.toAccountId) })
+        XCTAssertTrue(s.transactions.contains { $0.merchant == "Rocket Mortgage" && $0.type == .expense })
+        let summary = Balances.summary(accounts: s.accounts, transactions: s.transactions, valuations: s.valuations,
+                                       calendar: TestSupport.calendar, asOf: asOf)
+        XCTAssertEqual(summary.loans, owed.last!.value)
+        XCTAssertEqual(summary.property, 492_500)
+        XCTAssertEqual(summary.assets + summary.debts, summary.total)
     }
 
     func testAllTransactionsValidTwoDecimalAndCategoriesExist() {

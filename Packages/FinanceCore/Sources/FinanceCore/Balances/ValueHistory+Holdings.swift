@@ -31,7 +31,8 @@ extension ValueHistory {
                                     calendar: Calendar) -> HoldingsAsOf? {
         var byValuation: [UUID: [Holding]] = [:]
         for h in holdings where h.accountId == accountId { byValuation[h.valuationId, default: []].append(h) }
-        let own = valuations.filter { $0.accountId == accountId }
+        // Holdings belong to values (positions imports): only value-family points (ACC-GR-16).
+        let own = valuations.filter { $0.accountId == accountId && $0.family == .value }
         var best: (day: Date, v: Valuation)?
         for v in own where byValuation[v.id] != nil {
             let day = calendar.startOfDay(for: v.date)
@@ -41,7 +42,7 @@ extension ValueHistory {
         guard let best else { return nil }
         let shown = displayOrder(byValuation[best.v.id] ?? [])
         let total = shown.reduce(Decimal(0)) { $0 + $1.value }
-        let newer = anchor(accountId: accountId, valuations: own, asOf: nil, calendar: calendar)
+        let newer = anchor(accountId: accountId, family: .value, valuations: own, asOf: nil, calendar: calendar)
             .map(\.valuation)
             .flatMap { calendar.startOfDay(for: $0.date) > best.day ? $0 : nil }
         return HoldingsAsOf(valuation: best.v, holdings: shown, total: total, newerValuation: newer)

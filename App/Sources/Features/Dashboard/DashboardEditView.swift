@@ -83,7 +83,7 @@ struct DashboardEditView: View {
                         .accessibilityIdentifier("dashboardEdit.done")
                 }
             }
-            .confirmationDialog("Show every card in the default order?", isPresented: $isConfirmingReset,
+            .confirmationDialog("Show the default cards in the default order?", isPresented: $isConfirmingReset,
                                 titleVisibility: .visible) {
                 Button("Reset to Default", role: .destructive) { edit { $0.resetToDefault() } }
                 Button("Cancel", role: .cancel) {}

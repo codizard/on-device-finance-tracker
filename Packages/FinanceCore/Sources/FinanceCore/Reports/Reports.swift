@@ -36,14 +36,46 @@ public struct IncomeExpensePoint: Hashable, Sendable, Identifiable {
     public var id: Date { month }
 }
 
-/// Balance at the END of a period (all transactions with `date < periodEnd`).
+/// A balance at the END of a month (all transactions with `date < periodEnd`), or — the last point
+/// of a series (`isNow`) — the balance now, which is exactly the headline number (ACC-6).
 public struct BalancePoint: Hashable, Sendable, Identifiable {
-    /// Start of the month (chart x value).
+    /// Start of the month (chart x value). The now point: start of the current month.
     public var month: Date
-    /// Exclusive instant the balance is measured at (start of next month).
+    /// Exclusive instant the balance is measured at (start of next month); the now point: `now`.
     public var periodEnd: Date
     public var balance: Decimal
+    /// The current balance (all recorded rows, `Balances` with no `asOf`), not a month end.
+    public var isNow: Bool
+    /// The balance comes from a value the user recorded in this point's month (drawn filled; a
+    /// derived point is drawn hollow, ACC-8).
+    public var isRecorded: Bool
     public var id: Date { month }
+
+    public init(month: Date, periodEnd: Date, balance: Decimal, isNow: Bool = false, isRecorded: Bool = false) {
+        self.month = month
+        self.periodEnd = periodEnd
+        self.balance = balance
+        self.isNow = isNow
+        self.isRecorded = isRecorded
+    }
+}
+
+/// When an account counts in a derived series (docs/requirements/ACCOUNTS_NET_WORTH.md §5.5).
+public struct AccountActivity: Hashable, Sendable {
+    /// Start of the day of the earliest of: first transaction (either side), first recorded value,
+    /// `createdAt` (ACC-4). Before it the account contributes nothing.
+    public var start: Date
+    /// The latest transaction (either side) or recorded value; nil = none.
+    public var lastActivity: Date?
+
+    /// Counts in the month-end point of `month` (`[start, end)`): it has started by then, and an
+    /// archived account only up to and including the month of its last activity (ACC-5; with no
+    /// activity at all, the month it started).
+    public func counts(in month: DateInterval, isArchived: Bool) -> Bool {
+        guard start < month.end else { return false }
+        guard isArchived else { return true }
+        return month.start <= (lastActivity ?? start)
+    }
 }
 
 public struct AccountBalanceSeries: Hashable, Sendable, Identifiable {
@@ -111,56 +143,141 @@ public enum Reports {
         return points
     }
 
-    /// End-of-month balance for each account (input order) for every month covering `interval`.
-    /// Includes all history before the interval (opening balance + earlier transactions). A
-    /// value-tracked account uses `Balances`' rule at the month's last instant: its latest value on
-    /// or before that day + transactions after the value's day (a step between values).
+    /// Per account (input order): the balance at the end of every COMPLETED month (`end <= now`)
+    /// covering `interval`, then — when `now` is inside `interval` — a last point "now" (`isNow`).
+    /// Month ends include all history before the interval (opening balance + earlier transactions);
+    /// an account with recorded points of its family (values of an investment account, balance
+    /// updates of any other, A2) uses `Balances`' rule at the month's last instant (its latest point
+    /// on or before that day + transactions after the point's day: a step between points).
+    /// Derivation rules (ACC-4, ACC-5): an account has points only from the month of its start
+    /// (`activity`), an archived one only up to the month of its last activity and no now point.
+    /// The now point is `Balances.balances` with no `asOf` — the number every account row shows.
+    /// The ONE derivation behind every chart (ACC-GR-18): Reports, the Accounts page, the Dashboard
+    /// sparkline and the account detail all call this (or `netWorthOverTime`).
     public static func accountBalancesOverTime(accounts: [Account], transactions: [Transaction],
-                                               valuations: [Valuation],
-                                               in interval: DateInterval, calendar: Calendar) -> [AccountBalanceSeries] {
-        let months = periods(covering: interval, component: .month, calendar: calendar)
+                                               valuations: [Valuation], in interval: DateInterval, now: Date,
+                                               calendar: Calendar) -> [AccountBalanceSeries] {
+        let months = periods(covering: interval, component: .month, calendar: calendar).filter { $0.end <= now }
         let sorted = transactions.sorted { $0.date < $1.date }
+        let activity = self.activity(accounts: accounts, transactions: transactions, valuations: valuations,
+                                     calendar: calendar)
+        // Raw month-end balances (every account, every completed month), then the derivation rules.
         var running = Dictionary(accounts.map { ($0.id, $0.openingBalance) }, uniquingKeysWith: { a, _ in a })
-        var series = accounts.map { AccountBalanceSeries(accountId: $0.id, name: $0.name, points: []) }
+        var raw: [[Decimal]] = Array(repeating: [], count: accounts.count)
+        var recorded: [[Bool]] = Array(repeating: Array(repeating: false, count: months.count), count: accounts.count)
         var cursor = 0
         for m in months {
             while cursor < sorted.count, sorted[cursor].date < m.end {
                 apply(sorted[cursor], to: &running)
                 cursor += 1
             }
-            for i in series.indices {
-                series[i].points.append(BalancePoint(month: m.start, periodEnd: m.end,
-                                                     balance: running[series[i].accountId] ?? 0))
-            }
+            for (i, account) in accounts.enumerated() { raw[i].append(running[account.id] ?? 0) }
         }
-        for (i, account) in accounts.enumerated() where account.isValueTracked {
-            let own = valuations.filter { $0.accountId == account.id }
+        // Accounts with points of their own family (values of an investment, balance updates of any
+        // other, A2): `Balances`' rule at each month's last instant. Other-family points: never used.
+        for (i, account) in accounts.enumerated() {
+            let family = account.valuationFamily
+            let own = valuations.filter { $0.accountId == account.id && $0.family == family }
             guard !own.isEmpty else { continue }
             let touching = sorted.filter { $0.accountId == account.id || $0.toAccountId == account.id }
             for (mi, m) in months.enumerated() {
                 let lastInstant = m.end.addingTimeInterval(-0.001)
-                guard let anchor = ValueHistory.anchor(accountId: account.id, valuations: own, asOf: lastInstant,
-                                                       calendar: calendar) else { continue }
+                guard let anchor = ValueHistory.anchor(accountId: account.id, family: family, valuations: own,
+                                                       asOf: lastInstant, calendar: calendar) else { continue }
                 let flows = touching
                     .filter { $0.date >= anchor.nextDayStart && $0.date < m.end }
                     .reduce(Decimal(0)) { $0 + Balances.delta(of: $1, for: account.id) }
-                series[i].points[mi].balance = anchor.valuation.value + flows
+                raw[i][mi] = anchor.valuation.value + flows
+                recorded[i][mi] = anchor.valuation.date >= m.start
             }
         }
-        return series
+        let includesNow = interval.start <= now && now < interval.end
+        let nowMonth = calendar.dateInterval(of: .month, for: now)?.start ?? now
+        let current = includesNow
+            ? Balances.balances(accounts: accounts, transactions: transactions, valuations: valuations, calendar: calendar)
+            : [:]
+        return accounts.enumerated().map { i, account in
+            var points: [BalancePoint] = []
+            if let span = activity[account.id] {
+                for (mi, m) in months.enumerated() where span.counts(in: m, isArchived: account.isArchived) {
+                    points.append(BalancePoint(month: m.start, periodEnd: m.end, balance: raw[i][mi],
+                                               isRecorded: recorded[i][mi]))
+                }
+            }
+            if includesNow, !account.isArchived {
+                let anchor = ValueHistory.anchor(accountId: account.id, family: account.valuationFamily,
+                                                 valuations: valuations, asOf: nil, calendar: calendar)
+                points.append(BalancePoint(month: nowMonth, periodEnd: now,
+                                           balance: current[account.id] ?? account.openingBalance, isNow: true,
+                                           isRecorded: anchor.map { $0.valuation.date >= nowMonth } ?? false))
+            }
+            return AccountBalanceSeries(accountId: account.id, name: account.name, points: points)
+        }
     }
 
-    /// End-of-month net worth (Σ non-archived account balances) for every month covering `interval`.
+    /// Net worth at the end of every completed month covering `interval`, from the month of the
+    /// earliest account start (no points before it), then — when `now` is inside `interval` — the
+    /// now point, which IS the headline: `Balances.summary(…).total` (non-archived accounts, every
+    /// recorded row; ACC-6, ACC-GR-18). Each month end is Σ of the accounts that count in that month
+    /// (`AccountActivity`: from its start; an archived account until the month of its last activity).
+    /// Empty without accounts.
     public static func netWorthOverTime(accounts: [Account], transactions: [Transaction], valuations: [Valuation],
-                                        in interval: DateInterval, calendar: Calendar) -> [BalancePoint] {
-        let active = accounts.filter { !$0.isArchived }
-        let series = accountBalancesOverTime(accounts: active, transactions: transactions, valuations: valuations,
-                                             in: interval, calendar: calendar)
-        let months = periods(covering: interval, component: .month, calendar: calendar)
-        return months.enumerated().map { i, m in
-            BalancePoint(month: m.start, periodEnd: m.end,
-                         balance: series.reduce(Decimal(0)) { $0 + $1.points[i].balance })
+                                        in interval: DateInterval, now: Date, calendar: Calendar) -> [BalancePoint] {
+        guard !accounts.isEmpty else { return [] }
+        let series = accountBalancesOverTime(accounts: accounts, transactions: transactions, valuations: valuations,
+                                             in: interval, now: now, calendar: calendar)
+        let activity = self.activity(accounts: accounts, transactions: transactions, valuations: valuations,
+                                     calendar: calendar)
+        let earliest = activity.values.map(\.start).min() ?? now
+        let chartStart = calendar.dateInterval(of: .month, for: earliest)?.start ?? earliest
+        var totals: [Date: Decimal] = [:]
+        for s in series {
+            for p in s.points where !p.isNow { totals[p.month, default: 0] += p.balance }
         }
+        var points = periods(covering: interval, component: .month, calendar: calendar)
+            .filter { $0.end <= now && $0.start >= chartStart }
+            .map { BalancePoint(month: $0.start, periodEnd: $0.end, balance: totals[$0.start] ?? 0) }
+        if interval.start <= now && now < interval.end {
+            let headline = Balances.summary(accounts: accounts, transactions: transactions, valuations: valuations,
+                                            calendar: calendar).total
+            points.append(BalancePoint(month: calendar.dateInterval(of: .month, for: now)?.start ?? now,
+                                       periodEnd: now, balance: headline, isNow: true))
+        }
+        return points
+    }
+
+    /// The window of the trend charts (Accounts page, Dashboard, account detail): the last
+    /// `monthEnds` month ends + now — from the start of the month `monthEnds` months before the
+    /// current one to the end of the current month.
+    public static func trendInterval(monthEnds: Int = 12, now: Date, calendar: Calendar) -> DateInterval {
+        let month = calendar.dateInterval(of: .month, for: now)
+            ?? DateInterval(start: calendar.startOfDay(for: now), duration: 86_400)
+        let start = calendar.date(byAdding: .month, value: -max(monthEnds, 0), to: month.start) ?? month.start
+        return DateInterval(start: start, end: month.end)
+    }
+
+    /// Start and last activity of every account (ACC-4, ACC-5), one pass over the rows.
+    public static func activity(accounts: [Account], transactions: [Transaction], valuations: [Valuation],
+                                calendar: Calendar) -> [UUID: AccountActivity] {
+        var first: [UUID: Date] = [:]
+        var last: [UUID: Date] = [:]
+        let ids = Set(accounts.map(\.id))
+        func note(_ id: UUID, _ date: Date) {
+            guard ids.contains(id) else { return }
+            if first[id].map({ date < $0 }) ?? true { first[id] = date }
+            if last[id].map({ date > $0 }) ?? true { last[id] = date }
+        }
+        for t in transactions {
+            note(t.accountId, t.date)
+            if let to = t.toAccountId { note(to, t.date) }
+        }
+        for v in valuations { note(v.accountId, v.date) }
+        var result: [UUID: AccountActivity] = [:]
+        for a in accounts {
+            let earliest = min(first[a.id] ?? a.createdAt, a.createdAt)
+            result[a.id] = AccountActivity(start: calendar.startOfDay(for: earliest), lastActivity: last[a.id])
+        }
+        return result
     }
 
     // MARK: - Helpers

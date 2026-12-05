@@ -29,12 +29,17 @@ struct FinanceTrackerApp: App {
 
     init() {
         LaunchOptions.prepareDefaults()
+        // Automatic backup (AB1): count every store save (B2) and follow the device lock (D-8).
+        StoreSaveCounter.shared.start()
+        ProtectedData.startMonitoring()
+        // NOTIFY1: taps on a reminder deep-link (the delegate must be set before launch finishes).
+        ReminderService.shared.installDelegate()
         do {
             container = try PersistenceController.shared
         } catch StoreOpenError.writtenByNewerVersion {
             container = nil
         } catch {
-            fatalError("Could not open the My Private Tally data store: \(error)")
+            fatalError("Could not open the Finance Tracker data store: \(error)")
         }
         let lockOnLaunch = container.map { Self.appLockEnabled(in: ModelContext($0)) } ?? false
         _isLocked = State(initialValue: lockOnLaunch)
@@ -60,22 +65,49 @@ struct FinanceTrackerApp: App {
                     NewerStoreView()
                 }
             }
+            // DEBUG `-UITestNoAnimations` (UI tests): SwiftUI animations off here, UIKit's and every
+            // window's in `applyAnimationSwitch`. A release build has no such switch (always false).
+            .transaction { transaction in
+                if LaunchOptions.noAnimations {
+                    transaction.disablesAnimations = true
+                    transaction.animation = nil
+                }
+            }
             // The SwiftUI tint is set in RootView: a modifier here isn't re-rendered when the App's
             // @AppStorage changes (menu pickers stayed on the old accent).
-            .onAppear { Theme.applyToWindows() }
+            .onAppear {
+                LaunchOptions.applyAnimationSwitch()
+                Theme.applyToWindows()
+            }
             .onChange(of: appearanceRaw) { _, _ in Theme.applyToWindows() }
             .onChange(of: accentRaw) { _, _ in Theme.applyToWindows() }
             .onChange(of: isLocked, initial: true) { _, _ in syncLockWindow() }
             .onChange(of: isObscured) { _, _ in syncLockWindow() }
         }
         // Recurring auto-create rules: on launch (initial) and every time the app becomes active.
+        // Automatic backup (D-1): when due, on leaving the app (inside a background task) and on coming
+        // back after the recurring processor — called directly from here (SESSION_HANDOFF §5).
         // Nothing runs without an opened store (GR-13 refusal).
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard let container else { return }
             if phase == .active {
                 RecurringProcessor.run(context: container.mainContext)
+                AutoBackupModel.shared.sceneBecameActive(container: container)
+                // WIDGET1: the widget snapshot after launch / on return (and after every save, debounced).
+                WidgetSnapshotService.shared.start(container: container)
+                WidgetSnapshotService.shared.scheduleRefresh()
+                // NOTIFY1: reminders rebuilt from the data on open (and after every save, debounced).
+                ReminderService.shared.start(container: container)
+                ReminderService.shared.scheduleRebuild()
+            } else if phase == .background {
+                AutoBackupModel.shared.sceneEnteredBackground(container: container)
+                WidgetSnapshotService.shared.refreshNow()
+                // ASK1: Siri's category / account phrases follow the names the user has now.
+                FinanceShortcuts.updateAppShortcutParameters()
             }
             handleAppLock(phase, container: container)
+            // DESKTOP1: Open on Desktop runs only while the app is active (inactive / background stop it).
+            DesktopModel.shared.scenePhaseChanged(Self.desktopPhase(phase))
         }
     }
 
@@ -86,6 +118,8 @@ struct FinanceTrackerApp: App {
         lockWindow.update(isLocked: isLocked, isObscured: isObscured) { unlock() }
         // A file from "Open in…" waits while the app is locked (IMP-2).
         IncomingImport.shared.isLocked = isLocked
+        // DESKTOP1: App Lock engaging stops Open on Desktop; while locked the browser can't add.
+        DesktopModel.shared.appLockChanged(isLocked: isLocked)
         // A newly created cover window gets the chosen appearance and accent too.
         Theme.applyToWindows()
     }
@@ -132,10 +166,18 @@ struct FinanceTrackerApp: App {
         guard !isAuthenticating else { return }
         isAuthenticating = true
         Task { @MainActor in
-            let success = await AppLock.authenticate(reason: "Unlock My Private Tally")
+            let success = await AppLock.authenticate(reason: "Unlock Finance Tracker")
             isAuthenticating = false
             if success { isLocked = false }
             syncLockWindow()
+        }
+    }
+
+    private static func desktopPhase(_ phase: ScenePhase) -> DesktopLifecycle.ScenePhase {
+        switch phase {
+        case .active: return .active
+        case .inactive: return .inactive
+        default: return .background
         }
     }
 

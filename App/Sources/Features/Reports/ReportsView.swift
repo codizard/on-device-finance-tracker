@@ -15,16 +15,26 @@ struct ReportsView: View {
     private var categories: [CategoryRecord]
     @Query private var settingsRows: [AppSettingsRecord]
     @Query private var valuationRecords: [ValuationRecord]
+    @Query private var holdingRecords: [HoldingRecord]
 
-    @State private var kind: ReportKind = .byCategory
-    @State private var period: ReportPeriod = .thisMonth
+    @State private var kind: ReportKind
+    @State private var period: ReportPeriod
     @State private var trendRange: TrendRange = .sixMonths
     @State private var rollUpToParent = true
+    /// Whether this visit shows the one-time net worth caption (ACC-8a); nil until Net worth shows.
+    @State private var showsNetWorthNotice: Bool?
     /// Household view, shared with the Dashboard and Transactions (only shown for a household).
     @AppStorage(Household.filterKey) private var personFilter: PersonFilter = .everyone
     private var activeFilter: PersonFilter { accounts.isHousehold ? personFilter : .everyone }
 
     private let calendar = Calendar.current
+
+    /// More → Reports opens Spending by category for this month; the Accounts page's net worth chart
+    /// opens Net worth for the last 12 months (the chart's range, ACC-1).
+    init(kind: ReportKind = .byCategory, period: ReportPeriod = .thisMonth) {
+        _kind = State(initialValue: kind)
+        _period = State(initialValue: period)
+    }
 
     /// Records mapped to FinanceCore values once per data change, not on every render (switching
     /// report, period or the roll-up toggle re-renders but reuses these).
@@ -72,6 +82,33 @@ struct ReportsView: View {
         let accts = domain.accounts
 
         List {
+            // REVIEW1 / YEAR1 / HOUSE1: the summaries, one tap from the top (not a sixth segment: five
+            // already fill the control at iPhone widths).
+            Section {
+                NavigationLink {
+                    MonthReviewView()
+                } label: {
+                    Label("\(MonthReview.lastFinishedMonth(now: Date(), calendar: calendar).formatted(.dateTime.month(.wide))) in review",
+                          systemImage: "calendar")
+                }
+                .accessibilityIdentifier("reports.monthReview")
+                NavigationLink {
+                    YearView()
+                } label: {
+                    Label("Year at a glance", systemImage: "tablecells")
+                }
+                .accessibilityIdentifier("reports.year")
+                // HOUSE1: only once the partner has a name (a single user never sees it).
+                if let partner = Household.partnerNameIfSet(settingsRows.first?.partnerName) {
+                    NavigationLink {
+                        HouseholdView()
+                    } label: {
+                        Label("Me & \(partner)", systemImage: "person.2")
+                    }
+                    .accessibilityIdentifier("reports.household")
+                }
+            }
+
             Section {
                 Picker("Report", selection: $kind) {
                     ForEach(ReportKind.allCases) { kind in
@@ -145,6 +182,8 @@ struct ReportsView: View {
                 CategoryDonutChart(rows: rows, totalText: money(rows.displayTotal), currencyCode: currencyCode)
             }
 
+            whatChangedSection(txns: txns, cats: cats)
+
             Section {
                 Toggle("Group into parent categories", isOn: $rollUpToParent)
                 ForEach(rows) { row in
@@ -161,6 +200,26 @@ struct ReportsView: View {
                 }
             } header: {
                 Text("Top categories")
+            }
+        }
+    }
+
+    /// INSIGHT1: "What changed this month" under this month's donut (the lines are always
+    /// month-to-date, so only with the This month period). Nothing to say → no section.
+    @ViewBuilder
+    private func whatChangedSection(txns: [FinanceCore.Transaction], cats: [FinanceCore.Category]) -> some View {
+        if period == .thisMonth {
+            let insights = Insights.whatChanged(transactions: txns, categories: cats, asOf: Date(), calendar: calendar,
+                                                currencyCode: currencyCode)
+            if !insights.isEmpty {
+                Section {
+                    InsightRows(insights: insights, currencyCode: currencyCode)
+                } header: {
+                    Text("What changed")
+                        .accessibilityIdentifier("reports.whatChanged")
+                } footer: {
+                    Text(InsightRows.footer)
+                }
             }
         }
     }
@@ -258,9 +317,10 @@ struct ReportsView: View {
     @ViewBuilder
     private func accountBalanceSections(txns: [FinanceCore.Transaction], accts: [Account]) -> some View {
         let active = accts.filter { !$0.isArchived }
+        let now = Date()
         let series = Reports.accountBalancesOverTime(
             accounts: active, transactions: txns, valuations: valuationRecords.toDomain(),
-            in: period.interval(calendar: calendar), calendar: calendar
+            in: period.interval(now: now, calendar: calendar), now: now, calendar: calendar
         )
 
         if series.isEmpty {
@@ -291,20 +351,37 @@ struct ReportsView: View {
             } header: {
                 Text("End of period")
             } footer: {
-                if active.contains(where: \.isValueTracked) { Text(Self.valuesFooter) }
+                let rules = ruleFooters(active)
+                if !rules.isEmpty { Text(rules.joined(separator: " ")) }
             }
         }
     }
 
+    static let archivedFooter = "Archived accounts count until their last transaction, value or balance update."
+
     static let valuesFooter = "Investment accounts use the values you entered; between two values only logged transfers and spending change them."
+
+    /// §7.6 (A2): shown when an account in the report has a balance update.
+    static let balancesFooter = "Balances you entered are used; between them, logged transactions change the balance."
+
+    /// The footer lines for these accounts: the values rule when there are investments, the balance
+    /// updates rule when a non-investment account has a balance update.
+    private func ruleFooters(_ accts: [Account]) -> [String] {
+        var lines: [String] = []
+        if accts.contains(where: { $0.isValueTracked && !$0.isArchived }) { lines.append(Self.valuesFooter) }
+        let updated = Set(valuationRecords.filter { Valuation.family(ofSource: $0.sourceRaw) == .balance }.map(\.accountId))
+        if accts.contains(where: { !$0.isValueTracked && updated.contains($0.id) }) { lines.append(Self.balancesFooter) }
+        return lines
+    }
 
     // MARK: - Net worth
 
     @ViewBuilder
     private func netWorthSections(txns: [FinanceCore.Transaction], accts: [Account]) -> some View {
+        let now = Date()
         let points = Reports.netWorthOverTime(
             accounts: accts, transactions: txns, valuations: valuationRecords.toDomain(),
-            in: period.interval(calendar: calendar), calendar: calendar
+            in: period.interval(now: now, calendar: calendar), now: now, calendar: calendar
         )
 
         if accts.allSatisfy(\.isArchived) || points.isEmpty {
@@ -312,6 +389,17 @@ struct ReportsView: View {
                          message: "Add an account to track your net worth.")
         } else {
             Section {
+                if showsNetWorthNotice ?? !NetWorthNotice.wasSeen() {
+                    Text(NetWorthNotice.text)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("reports.netWorthNotice")
+                        .onAppear {
+                            // Seen once: shown for the rest of this visit, not on the next one.
+                            if showsNetWorthNotice == nil { showsNetWorthNotice = NetWorthNotice.markSeen() }
+                        }
+                }
                 if let latest = points.last {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Net worth")
@@ -327,12 +415,15 @@ struct ReportsView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                NetWorthChart(points: points, currencyCode: currencyCode)
+                // One point (this month only) is no trend: the list below has it.
+                if points.count >= 2 {
+                    NetWorthChart(points: points, currencyCode: currencyCode)
+                }
             }
             Section {
                 ForEach(points.reversed()) { point in
                     HStack {
-                        Text(point.month.formatted(.dateTime.month(.wide).year()))
+                        Text(point.isNow ? "Now" : point.month.formatted(.dateTime.month(.wide).year()))
                         Spacer()
                         Text(money(point.balance))
                             .monospacedDigit()
@@ -343,7 +434,79 @@ struct ReportsView: View {
             } header: {
                 Text("By month")
             } footer: {
-                if accts.contains(where: { $0.isValueTracked && !$0.isArchived }) { Text(Self.valuesFooter) }
+                // N4: archived accounts are in past months; the values rule when there are investments.
+                Text(([Self.archivedFooter] + ruleFooters(accts)).joined(separator: " "))
+            }
+            investmentsSections(txns: txns, accts: accts, now: now)
+        }
+    }
+
+    // MARK: - Investments over time (portfolio P3)
+
+    /// "Investments over time": total investment value by month — `Reports.investmentsOverTime`,
+    /// i.e. the net worth derivation over the investment accounts (one derivation, ACC-GR-18) — and
+    /// the allocation of their latest positions. Only with an investment account in view.
+    @ViewBuilder
+    private func investmentsSections(txns: [FinanceCore.Transaction], accts: [Account], now: Date) -> some View {
+        let valuations = valuationRecords.toDomain()
+        let points = Reports.investmentsOverTime(accounts: accts, transactions: txns, valuations: valuations,
+                                                 in: period.interval(now: now, calendar: calendar), now: now,
+                                                 calendar: calendar)
+        if accts.contains(where: { $0.isValueTracked && !$0.isArchived }), let latest = points.last {
+            Section {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Investments")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(money(latest.balance))
+                        .font(.title2.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .accessibilityLabel(AmountSpeech.signed(latest.balance, currencyCode: currencyCode))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("reports.investmentsTotal")
+                if points.count >= 2 {
+                    BalanceTrendChart(points: points, title: "Investments", currencyCode: currencyCode)
+                        .accessibilityIdentifier("reports.investmentsChart")
+                }
+                TrendCaption(points: points, subject: "Your investments chart", currencyCode: currencyCode,
+                             identifier: "reports.investmentsChange")
+                ForEach(points.reversed()) { point in
+                    HStack {
+                        Text(point.isNow ? "Now" : point.month.formatted(.dateTime.month(.wide).year()))
+                        Spacer()
+                        Text(money(point.balance))
+                            .monospacedDigit()
+                            .accessibilityLabel(AmountSpeech.signed(point.balance, currencyCode: currencyCode))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("reports.investmentsMonth")
+                }
+            } header: {
+                Text("Investments over time")
+            } footer: {
+                Text(Self.valuesFooter)
+            }
+            let performance = InvestmentPerformanceSnapshot(accounts: accts, valuations: valuations,
+                                                            holdings: holdingRecords.filter { !$0.isGone }.toDomain(),
+                                                            calendar: calendar)
+            if !performance.allocation.isEmpty {
+                Section {
+                    GainSummaryRow(summary: performance.summary, currencyCode: currencyCode,
+                                   source: performance.datesText, identifier: "reports.investmentsGain")
+                    if performance.allocation.total > 0 {
+                        AllocationChart(allocation: performance.allocation, currencyCode: currencyCode)
+                            .accessibilityIdentifier("reports.allocationChart")
+                    }
+                    AllocationRows(allocation: performance.allocation, currencyCode: currencyCode,
+                                   identifier: "reports.allocationRow")
+                } header: {
+                    Text("Allocation and gain")
+                } footer: {
+                    Text(([performance.coverageNote].compactMap { $0 } + [AllocationRows.footer]).joined(separator: " "))
+                }
             }
         }
     }
@@ -372,6 +535,25 @@ struct ReportsView: View {
             ContentUnavailableView(title, systemImage: systemImage, description: Text(message))
                 .padding(.vertical, 24)
         }
+    }
+}
+
+/// The one-time caption of Reports → Net worth (ACC-8a, N4): A1 changed past month-end totals once
+/// (an account counts from its start, an archived one until its last activity). Shown until the
+/// user has seen it once. The flag is device-only (not in backups), pinned (GR-9,
+/// `PinnedLocationsTests`), written only when the caption is shown and only if absent — a value
+/// this build can't read is never rewritten.
+enum NetWorthNotice {
+    static let seenKey = "netWorthPastTotalsNoticeSeen"
+    static let text = "Past months now count each account only from its start, and archived accounts until their last activity."
+
+    static func wasSeen(_ defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: seenKey) != nil }
+
+    /// Records that the caption was shown; true (show it for this visit).
+    @discardableResult
+    static func markSeen(_ defaults: UserDefaults = .standard) -> Bool {
+        if !wasSeen(defaults) { defaults.set(true, forKey: seenKey) }
+        return true
     }
 }
 

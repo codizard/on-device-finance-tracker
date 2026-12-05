@@ -14,14 +14,20 @@ enum ValuesImportService {
         var added: Int
         var replaced: Int
         var accountsCreated: Int
+        /// Sample values the file has too, now yours (backlog 7).
+        var adopted: Int = 0
 
-        /// "Added 12 values, replaced 1 (1 new account)." / "Added 1 value." / "Replaced 1 value."
+        /// "Added 12 values, replaced 1 (1 new account)." / "Added 1 value." / "Replaced 1 value." /
+        /// "… 1 sample value is yours now (the file has it too)."
         var resultLine: String {
+            let adoptedLine = "\(adopted == 1 ? "1 sample value is" : "\(adopted) sample values are") yours now (the file has "
+                + "\(adopted == 1 ? "it" : "them") too)."
+            if added == 0 && replaced == 0 && adopted > 0 { return adoptedLine.prefix(1).uppercased() + adoptedLine.dropFirst() }
             var text = added == 0 && replaced > 0 ? "Replaced \(replaced) value\(replaced == 1 ? "" : "s")"
                 : "Added \(added) value\(added == 1 ? "" : "s")"
             if added > 0 && replaced > 0 { text += ", replaced \(replaced)" }
             if accountsCreated > 0 { text += " (\(accountsCreated) new account\(accountsCreated == 1 ? "" : "s"))" }
-            return text + "."
+            return text + "." + (adopted > 0 ? " " + adoptedLine : "")
         }
     }
 
@@ -98,11 +104,25 @@ enum ValuesImportService {
 
     // MARK: - Exports (the user's data only, like backups)
 
-    /// `finance-values-yyyy-MM-dd.csv`: every non-sample value, archived accounts included.
+    /// `finance-values-yyyy-MM-dd.csv`: every non-sample VALUE, archived accounts included. Balance
+    /// updates are left out (ACC-18, ACC-GR-17: they are in the balances export and backups).
     static func valuesCSV(context: ModelContext, calendar: Calendar) throws -> String {
-        let values = try context.fetch(FetchDescriptor<ValuationRecord>()).filter { !$0.isSample }
-        return ValuesCSV.export(valuations: values.toDomain(),
-                                accounts: try context.fetch(FetchDescriptor<AccountRecord>()).toDomain(), calendar: calendar)
+        try valuesExport(context: context, calendar: calendar).csv
+    }
+
+    /// The values export and its result line: "Exported 120 values. 14 balance updates are in Export
+    /// balances." (ACC-18; the second sentence only when there are some).
+    static func valuesExport(context: ModelContext, calendar: Calendar) throws -> (csv: String, resultLine: String) {
+        let points = try context.fetch(FetchDescriptor<ValuationRecord>()).filter { !$0.isSample }.toDomain()
+        let csv = ValuesCSV.export(valuations: points,
+                                   accounts: try context.fetch(FetchDescriptor<AccountRecord>()).toDomain(), calendar: calendar)
+        let leftOut = ValuesCSV.balanceUpdatesLeftOut(points)
+        let values = points.count - leftOut
+        var line = values == 1 ? "Exported 1 value." : "Exported \(values) values."
+        if leftOut > 0 {
+            line += leftOut == 1 ? " 1 balance update is in Export balances." : " \(leftOut) balance updates are in Export balances."
+        }
+        return (csv, line)
     }
 
     /// `finance-holdings-yyyy-MM-dd.csv`: every non-sample holding (orphans too), text as stored.
@@ -114,6 +134,17 @@ enum ValuesImportService {
                                         calendar: calendar)
     }
 
+    /// `finance-balances-yyyy-MM-dd.csv`: every non-sample balance update (A2 follow-up), archived
+    /// accounts included, and its result line "Exported 14 balance updates.". Reads only.
+    static func balancesExport(context: ModelContext, calendar: Calendar) throws -> (csv: String, resultLine: String) {
+        let points = try context.fetch(FetchDescriptor<ValuationRecord>()).filter { !$0.isSample }.toDomain()
+        let csv = BalancesCSV.export(valuations: points,
+                                     accounts: try context.fetch(FetchDescriptor<AccountRecord>()).toDomain(), calendar: calendar)
+        let count = BalancesCSV.count(points)
+        return (csv, count == 1 ? "Exported 1 balance update." : "Exported \(count) balance updates.")
+    }
+
+    static func balancesFileName(_ date: Date = Date()) -> String { "finance-balances-\(BackupService.dayStamp(date)).csv" }
     static func valuesFileName(_ date: Date = Date()) -> String { "finance-values-\(BackupService.dayStamp(date)).csv" }
     static func holdingsFileName(_ date: Date = Date()) -> String { "finance-holdings-\(BackupService.dayStamp(date)).csv" }
 
@@ -126,6 +157,9 @@ enum ValuesImportService {
     static func apply(_ changes: ValuesImportPlan.Changes, context: ModelContext, calendar: Calendar,
                       save: (ModelContext) throws -> Void = { try $0.save() }) throws -> Summary {
         guard !changes.isEmpty else { throw Failure.nothingToImport }
+        // A data operation: a running automatic backup is cancelled, none starts (AB-16).
+        let hold = DataOperationGate.shared.begin()
+        defer { hold.end() }
         let accounts = try context.fetch(FetchDescriptor<AccountRecord>())
         let byId = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // A new account must not exist yet: by id, and by name (the plan matched names; an account
@@ -146,7 +180,7 @@ enum ValuesImportService {
         }
         // Values: `stageImported` checks (update still there on its day; no second value for a day)
         // before it changes anything.
-        try ValuationService.stageImported(inserts: changes.inserts, updates: changes.updates,
+        try ValuationService.stageImported(inserts: changes.inserts, updates: changes.updates, adopt: changes.adopt,
                                            context: context, calendar: calendar)
         do {
             for a in changes.newAccounts { context.insert(AccountRecord(a)) }
@@ -156,6 +190,6 @@ enum ValuesImportService {
             throw error
         }
         return Summary(added: changes.inserts.count, replaced: changes.updates.count,
-                       accountsCreated: changes.newAccounts.count)
+                       accountsCreated: changes.newAccounts.count, adopted: changes.adopt.count)
     }
 }

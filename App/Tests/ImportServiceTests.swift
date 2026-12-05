@@ -297,6 +297,55 @@ final class ImportServiceTests: XCTestCase {
         XCTAssertTrue(message.contains("Kept the account My Savings"), message)
     }
 
+    /// A3 (Guardrails review, ACC-19): an account the import created whose bank name the user typed
+    /// afterwards is CHANGED — Undo keeps it (and says so); the untouched created accounts still go.
+    /// Negative control (GUARDRAILS.md GR-18): `importSnapshot` without `institution` → this fails.
+    func testUndoKeepsACreatedAccountWhoseBankNameWasSet() throws {
+        let store = try richStore()
+        try importMint(store)
+        let ctx = store.context
+        let card = try XCTUnwrap(ctx.fetch(FetchDescriptor<AccountRecord>()).first { $0.name == "Chase Sapphire" })
+        let createdIds = try XCTUnwrap(ImportService.lastUndo()).createdAccounts.map(\.id)
+        XCTAssertTrue(createdIds.contains(card.id))
+        XCTAssertTrue(try XCTUnwrap(ImportService.lastUndo()).createdAccounts.allSatisfy { $0.institution.isEmpty })
+        try AccountEditing.update(card, with: AccountEditing.Form(name: card.name, type: card.accountType,
+                                                                  openingBalance: card.openingBalance, isArchived: false,
+                                                                  owner: card.owner, pickedKind: nil, currentValue: nil,
+                                                                  valueDay: now, institution: "Chase", typeChanged: false),
+                                  context: ctx)
+        let message = try ImportService.undo(context: ctx)
+        let accounts = try ModelContext(ctx.container).fetch(FetchDescriptor<AccountRecord>())
+        XCTAssertTrue(accounts.contains { $0.id == card.id && $0.institution == "Chase" }, "kept: its bank name was set")
+        XCTAssertFalse(accounts.contains { $0.name == "Ally Savings" }, "control: an untouched created account goes")
+        XCTAssertTrue(message.contains("Kept the account Chase Sapphire"), message)
+    }
+
+    /// ACC-38 (N8) through the preview's own path: with a loan account in the store, a "MORTGAGE PMT"
+    /// transfer row from checking is never paired with the loan's row and starts as Leave out with the
+    /// D-2 line; the plan writes no transfer to or from the loan.
+    func testLoanPaymentGroupIsLeftOutByDefault() throws {
+        let store = try richStore()
+        let loan = AccountRecord(name: "Rocket Mortgage", typeRaw: "loan", sortOrder: 9, investmentKindRaw: "mortgage")
+        store.context.insert(loan)
+        try store.context.save()
+        let text = """
+        "Date","Description","Original Description","Amount","Transaction Type","Category","Account Name","Labels","Notes"
+        "10/01/2025","MORTGAGE PMT","ROCKET MORTGAGE","2,150.00","debit","Transfer","Chase College Checking","",""
+        "10/01/2025","Payment received","PAYMENT","2,150.00","credit","Transfer","Rocket Mortgage","",""
+        "10/02/2025","Costco","COSTCO","50.00","debit","Groceries","Chase College Checking","",""
+        """
+        let before = try StoreSnapshot.take(store.context)
+        let s = try session(text, store.context)
+        let plan = s.initialPlan
+        XCTAssertEqual(plan.unpairedGroups.count, 2)
+        XCTAssertTrue(plan.unpairedGroups.allSatisfy { $0.otherAccountId == nil && $0.aboutALoanOrProperty })
+        XCTAssertFalse(plan.transactions.contains { $0.accountId == loan.id || $0.toAccountId == loan.id })
+        XCTAssertEqual(try StoreSnapshot.take(store.context), before, "the preview writes nothing")
+        _ = try ImportService.apply(s, choices: s.initialChoices, context: store.context, now: now)
+        XCTAssertFalse(try transactions(ModelContext(store.context.container))
+            .contains { $0.accountId == loan.id || $0.toAccountId == loan.id }, "nothing into or out of the loan")
+    }
+
     /// (a) Refuse and write nothing when the import's rows can't be told apart; skipping the field
     /// check would delete a row from a rule (negative control in GUARDRAILS.md).
     func testUndoRefusesWhenRowsCantBeToldApart() throws {
@@ -356,6 +405,46 @@ final class ImportServiceTests: XCTestCase {
         try importMint(other)
         XCTAssertEqual(other.checking.openingBalance, -1450)
         XCTAssertEqual(ImportService.lastUndo()?.openingBalances.map { [$0.previous, $0.set] }, [["1000", "-1450"]])
+    }
+
+    /// ACC-17 / ACC-GR-13 (N9): Keep today's balance is neither offered nor applied for an account
+    /// with a balance update ("anchored") — the update already says what the balance is, and moving the
+    /// opening balance would only rewrite the past. Through the real service: the update dated after
+    /// the file's rows → not offered, the account byte-identical (opening balance too), today's balance
+    /// unchanged, the undo record has no opening balance; dated before every row (lead decision, the
+    /// safest reading of N9: ANY balance update anchors) → also not offered. Control: no update → on,
+    /// as today.
+    func testKeepTodaysBalanceNeverAppliesToAnAnchoredAccount() throws {
+        for (label, updateDay) in [("after the rows", day(2025, 10, 2)), ("before every row", day(2025, 9, 1))] {
+            let store = try richStore()
+            try ValuationService.record([.init(accountId: store.checking.id, value: 777)], day: updateDay,
+                                        context: store.context, calendar: calendar, now: now)
+            let before = try StoreSnapshot.take(store.context)["accounts"]?[store.checking.id.uuidString]
+            let balanceBefore = Balances.balance(of: store.checking.toDomain(),
+                                                 transactions: try transactions(store.context).toDomain(),
+                                                 valuations: try store.context.fetch(FetchDescriptor<ValuationRecord>()).toDomain(),
+                                                 calendar: calendar)
+            let (s, _) = try importMint(store) { c, _ in c.keepTodaysBalance[store.checking.id] = true }
+            XCTAssertFalse(s.initialPlan.balanceLines.contains { $0.accountId == store.checking.id }, "\(label): not offered")
+            XCTAssertEqual(s.initialPlan.anchoredLines.map(\.accountId), [store.checking.id], label)
+            XCTAssertFalse(s.initialPlan.openingBalanceChanges.contains { $0.accountId == store.checking.id }, label)
+            let after = try StoreSnapshot.take(ModelContext(store.context.container))["accounts"]?[store.checking.id.uuidString]
+            XCTAssertEqual(after, before, "\(label): every field, the opening balance too")
+            XCTAssertEqual(ImportService.lastUndo()?.openingBalances, [], label)
+            let balanceAfter = Balances.balance(of: store.checking.toDomain(),
+                                                transactions: try transactions(store.context).toDomain(),
+                                                valuations: try store.context.fetch(FetchDescriptor<ValuationRecord>()).toDomain(),
+                                                calendar: calendar)
+            if label == "after the rows" {
+                XCTAssertEqual(balanceAfter, balanceBefore, "rows before the update don't change today's balance")
+                XCTAssertEqual(s.initialPlan.anchoredLines.first?.rowsAfter, 0)
+            }
+        }
+        // Control: the same import without a balance update keeps today's balance by default.
+        let control = try richStore()
+        let (s, _) = try importMint(control)
+        XCTAssertTrue(s.initialPlan.balanceLines.contains { $0.accountId == control.checking.id })
+        XCTAssertEqual(control.checking.openingBalance, -1450)
     }
 
     // MARK: IMP-GR-10 Sample scope

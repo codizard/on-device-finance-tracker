@@ -1,5 +1,21 @@
 # Requirements — Portfolio (investment accounts and their values)
 
+> **Status 2026-11-08 — P3 performance built (read-only, no stored-schema change):** unrealized gain
+> per holding / account / all investments only from the files' cost basis ("Gain for N of M
+> holdings", "—" without one), allocation of the latest positions (Stocks / ETFs / Bonds / Cash /
+> Other, conservative), change between two recorded values split into money in / out and market
+> change, Reports → Net worth → "Investments over time", optional Dashboard card (off by default).
+> Decisions as built in `PRODUCT.md` ("Portfolio P3 — as built"). Still open: payroll contributions
+> as records (§9, decide with real use); per-symbol allocation tags (§9) not built — names are mapped.
+> **2026-11-08 — I4 part 2a:** an investment account's OFX / QFX download is a positions file too (OQ-P2-9
+> answered): read by `PositionsOFX` into the same `PositionsFile`, then this section's preview, plan, one save and
+> same-day rule unchanged; key `ofx:<last 4>`; quantity / price text kept like the CSV reader's; **no cost basis**
+> (OFX has none — never guessed); value = `MKTVAL`, mismatch flagged with PORT-P2-5's rule; a security missing
+> from `SECLIST` is named by its CUSIP and flagged; investment transactions are not imported. As built:
+> `PRODUCT.md` "I4 part 2a — as built".
+> Earlier: P1 investment values (f00add5), P2a holdings from positions files (704edc1), P2b values
+> CSV in/out + holdings CSV out (0ed4761, d5c9bc4).
+
 Status: **approved (lead PM, §13)** · 2026-10-12 · Author: feature PM (requirements only, no code)
 User request: "I want to track my portfolio as well — stocks, ETFs, 401k, HSA, etc. It should fit
 nicely into our existing app. If you have to refactor stuff to make it fit, do it. Stick to our
@@ -20,7 +36,7 @@ committed separately. P1 and P2 are specified to build; P3 waits for real use.
 
 ## 1. Problem and customer job
 
-The customer tracks their own and their wife's money on one phone (accounts are Me / Partner /
+The customer tracks their own and their partner's money on one phone (accounts are Me / Partner /
 Joint). They have, typically: two 401(k)s (one each, payroll-funded), one or two IRAs, an HSA (with
 a debit card for medical bills), a taxable brokerage account funded by transfers from checking, and
 maybe a small crypto balance.
@@ -547,7 +563,7 @@ user exported from their brokerage, plus a CSV of values for backfill and export
 
 ### 14.1 Problem and job
 
-"I hold VTI, VXUS and a few stocks at Fidelity and Schwab; my wife's Roth is at Vanguard. Once a
+"I hold VTI, VXUS and a few stocks at Fidelity and Schwab; my partner's Roth is at Vanguard. Once a
 month I want to see what we hold and what it's worth, without typing every position." With no
 network the app can't price a ticker; the brokerage already has, in its own positions export.
 Second job: "I have a year of month-end balances in a spreadsheet / in Monarch — let me load them
@@ -1035,7 +1051,8 @@ backup round-trip; sample scope; orphan holdings; delete cascade; `positionsImpo
 - **OQ-P2-7 Values import replacing a value that has holdings?** *Recommend: never* via values
   CSV; re-import positions for that day instead (keeps holdings and total consistent).
 - **OQ-P2-8 Holdings CSV export in P2?** *Recommend: yes* (user owns the data; small).
-- **OQ-P2-9 OFX/QFX positions?** *Recommend: later candidate*; CSV covers the three brokers.
+- **OQ-P2-9 OFX/QFX positions?** *Recommend: later candidate*; CSV covers the three brokers. **Answered
+  2026-11-08 (I4 part 2a): built** — an investment OFX goes through the same preview and plan (see the status note).
 - **OQ-P2-10 Same symbol rows merged for display?** *Recommend: no in P2* (shows the file as is).
 
 ## 15. Corrections to P1 folded in (feature PM, 2026-10-12, after §13)

@@ -46,7 +46,7 @@ final class ImportEasyTests: FinanceUITestCase {
 
     // MARK: IMP-2 Open in
 
-    /// A Monarch file opened in My Private Tally from another app while the Dashboard shows: the
+    /// A Monarch file opened in Finance Tracker from another app while the Dashboard shows: the
     /// preview opens over it; Import; the result line with Undo shows where the user was; Undo works.
     func testOpenInFromTheDashboard() {
         launch(openURL: ["import-monarch.csv"])
@@ -171,7 +171,10 @@ final class ImportEasyTests: FinanceUITestCase {
         id("importPreview.cancel").tap()
         wait(app.staticTexts["How do you want to start?"], timeout: 10)
         id("onboarding.bringData").tap()
-        wait(id("onboarding.later")).tap()
+        // I3: the "How to get the file" list is longer (bank and app presets): scroll to the button.
+        let later = wait(id("onboarding.later"))
+        scrollTo(later)
+        later.tap()
         wait(app.navigationBars["Account"])
         XCTAssertTrue(app.buttons["Skip, I'll add later"].exists)
         app.buttons["Skip, I'll add later"].tap()
@@ -196,7 +199,8 @@ final class ImportEasyTests: FinanceUITestCase {
         wait(id("onboarding.chooseFile"))
         snap("10-bring-my-data-AX-XL")
         let later = id("onboarding.later")
-        scrollTo(later)
+        // At AX-XL every format, bank and budget hint wraps: the page is many screens long.
+        for _ in 0..<40 where !(later.exists && later.isHittable) { app.swipeUp(velocity: .fast) }
         XCTAssertTrue(later.isHittable)
         snap("11-bring-my-data-AX-XL-bottom")
     }

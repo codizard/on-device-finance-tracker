@@ -9,8 +9,9 @@ import FinanceCore
 //   Reports.spendingByCategory(transactions:categories:in:rollUpToParent:) -> [CategorySpend]
 //   Reports.spendingOverTime(transactions:in:bucket:calendar:categoryIds:) -> [PeriodAmount]
 //   Reports.incomeVsExpense(transactions:in:calendar:) -> [IncomeExpensePoint]
-//   Reports.accountBalancesOverTime(accounts:transactions:in:calendar:) -> [AccountBalanceSeries]
-//   Reports.netWorthOverTime(accounts:transactions:in:calendar:) -> [BalancePoint]
+//   Reports.accountBalancesOverTime(accounts:transactions:valuations:in:now:calendar:) -> [AccountBalanceSeries]
+//   Reports.netWorthOverTime(accounts:transactions:valuations:in:now:calendar:) -> [BalancePoint]
+//   (the same two functions draw the Accounts page, Dashboard and account detail charts, ACC-GR-18)
 
 /// The five reports from the spec, in segmented-control order.
 enum ReportKind: String, CaseIterable, Identifiable {

@@ -1,0 +1,5 @@
+Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit
+2025-09-02,2025-09-03,4321,STARBUCKS,Dining,4.50,
+2025-09-05,2025-09-05,4321,CAPITAL ONE AUTOPAY PYMT,Payment/Credit,,250.00
+2025-09-07,2025-09-08,4321,AMAZON REFUND,Merchandise,,19.99
+2025-09-09,2025-09-09,4321,PAST DUE FEE,Fee/Interest Charge,35.00,

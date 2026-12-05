@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>My Private Tally</string>
+	<string>Finance Tracker</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -22,6 +22,32 @@
 				<string>public.plain-text</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Excel workbook</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.openxmlformats.spreadsheetml.sheet</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Bank download (OFX, QFX, QIF)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.intuit.ofx</string>
+				<string>com.intuit.qfx</string>
+				<string>com.intuit.qif</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -35,6 +61,17 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.shash.financetracker</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>financetracker</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -44,11 +81,13 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>My Private Tally uses the camera to photograph receipts. Photos and the text read from them are processed and stored only on this iPhone and never leave the device.</string>
+	<string>Finance Tracker uses the camera to photograph receipts. Photos and the text read from them are processed and stored only on this iPhone and never leave the device.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>My Private Tally can use Face ID to lock the app. Face ID is handled by iOS; no biometric or financial data ever leaves the device.</string>
+	<string>Finance Tracker can use Face ID to lock the app. Face ID is handled by iOS; no biometric or financial data ever leaves the device.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Open on Desktop lets a browser on your computer, on the same Wi-Fi, show your Finance Tracker data and add transactions while that screen is open. Nothing goes to the internet.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>My Private Tally lets you pick a receipt photo from your library. The image is copied into the app's private storage on this iPhone and never leaves the device.</string>
+	<string>Finance Tracker lets you pick a receipt photo from your library. The image is copied into the app's private storage on this iPhone and never leaves the device.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -59,6 +98,75 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>OFX bank download</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.intuit.ofx</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ofx</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/x-ofx</string>
+					<string>application/ofx</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Quicken bank download (QFX)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.intuit.qfx</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>qfx</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.intu.qfx</string>
+					<string>application/x-qfx</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Quicken Interchange Format (QIF)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.intuit.qif</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>qif</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/qif</string>
+					<string>application/x-qif</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 </dict>
 </plist>

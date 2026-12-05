@@ -9,7 +9,8 @@ import FinanceCore
 //   record.update(from: domain)   -> overwrite an existing record in place (keeps identity)
 //
 // FinanceCore symbols relied on (verified against Packages/FinanceCore at time of writing):
-//   Account(id:name:type:openingBalance:isArchived:sortOrder:createdAt:)
+//   Account(id:name:type:openingBalance:isArchived:sortOrder:createdAt:owner:investmentKindRaw:
+//           positionsImportKey:institution:typeRaw:) — `typeRaw` verbatim (ACC-GR-10)
 //   Category(id:name:parentId:symbolName:colorHex:isArchived:sortOrder:)
 //   ReceiptAttachment(id:fileName:createdAt:ocrText:)
 //   Transaction(id:date:amount:type:categoryId:merchant:accountId:toAccountId:notes:receipt:tags:
@@ -23,10 +24,12 @@ import FinanceCore
 // MARK: - Enum helpers
 
 extension AccountRecord {
-    /// Unknown raw values (e.g. from a newer backup) degrade to `.other` instead of crashing.
+    /// Unknown raw values (e.g. from a newer backup) READ as `.other` instead of crashing — and are
+    /// never rewritten by that (ACC-GR-10): setting the type it already reads as writes nothing, so an
+    /// unrelated edit keeps a newer build's type; only a real change writes the new raw value.
     var accountType: AccountType {
         get { AccountType(rawValue: typeRaw) ?? .other }
-        set { typeRaw = newValue.rawValue }
+        set { if newValue != accountType { typeRaw = newValue.rawValue } }
     }
 
     /// Unknown raw values degrade to `.me`.
@@ -68,7 +71,10 @@ extension AccountRecord {
             createdAt: createdAt,
             owner: owner,
             investmentKindRaw: investmentKindRaw,
-            positionsImportKey: positionsImportKey
+            positionsImportKey: positionsImportKey,
+            institution: institution,
+            // Verbatim (ACC-GR-10): a type this build doesn't know stays what it is.
+            typeRaw: typeRaw
         )
     }
 
@@ -76,20 +82,23 @@ extension AccountRecord {
         self.init(
             id: account.id,
             name: account.name,
-            typeRaw: account.type.rawValue,
+            typeRaw: account.typeRaw,
             openingBalance: account.openingBalance,
             isArchived: account.isArchived,
             sortOrder: account.sortOrder,
             createdAt: account.createdAt,
             ownerRaw: account.owner.rawValue,
             investmentKindRaw: account.investmentKindRaw,
-            positionsImportKey: account.positionsImportKey
+            positionsImportKey: account.positionsImportKey,
+            institution: account.institution
         )
     }
 
     func update(from account: Account) {
         name = account.name
-        typeRaw = account.type.rawValue
+        // ACC-GR-10: the domain value carries the raw type verbatim (its `type` setter writes only on
+        // a real change), so a type this build doesn't know survives every other edit.
+        if typeRaw != account.typeRaw { typeRaw = account.typeRaw }
         openingBalance = account.openingBalance
         isArchived = account.isArchived
         sortOrder = account.sortOrder
@@ -98,6 +107,7 @@ extension AccountRecord {
         // Verbatim: an unknown kind from a newer build survives an edit (PORT-GR-9).
         investmentKindRaw = account.investmentKindRaw
         positionsImportKey = account.positionsImportKey
+        institution = account.institution
     }
 }
 

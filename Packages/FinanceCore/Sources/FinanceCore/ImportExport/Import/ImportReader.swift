@@ -16,12 +16,24 @@ public enum ImportRefusal: Error, Hashable, Sendable {
     case tooLarge
     case tooManyRows
     case empty
+    /// An old binary Excel file (`.xls`) or a password-protected workbook (both OLE files).
     case excel
+    /// I3: an `.xlsx` that can't be read — damaged, not really a workbook, or compressed like a zip bomb.
+    case workbookUnreadable
+    /// I3: a workbook with several sheets that have data: the user chooses one (`names`, workbook order).
+    case severalSheets([String])
     case numbers
     case pdf
     case backup
     /// Binary or otherwise not a text file.
     case notText
+    /// I4: an OFX / QFX / QIF bank download that can't be read (cut off, damaged, not really one).
+    case bankFileUnreadable
+    /// I4: an investment account's OFX without positions, or a QIF investment file (trades only). An OFX
+    /// with positions goes to the positions preview (I4 part 2a).
+    case investmentDownload
+    /// I4: a bank download in another currency than the app's (`file`, `app`: ISO codes). Not converted.
+    case otherCurrency(file: String, app: String)
 
     public var message: String {
         switch self {
@@ -30,16 +42,32 @@ public enum ImportRefusal: Error, Hashable, Sendable {
                 + "and import the parts — rows already imported won't be added twice."
         case .empty: return "There are no transactions in this file."
         case .excel:
-            return "This is an Excel workbook. Open it in Numbers or Excel, choose Export → CSV, then import the CSV."
+            return "This is an older Excel file (.xls) or a password-protected workbook. Open it in Numbers or Excel, "
+                + "choose Export → CSV (or save it as .xlsx without a password), then import that file."
+        case .workbookUnreadable:
+            return "This Excel workbook can't be read. It may be damaged. Open it in Numbers or Excel, choose Export → CSV, "
+                + "then import the CSV."
+        case let .severalSheets(names):
+            return "This workbook has \(names.count) sheets with data. Choose the one to import."
         case .numbers:
             return "This is a Numbers file. In Numbers, tap ⋯ More → Export → CSV, then import that file."
         case .pdf:
             return "Statements in PDF can't be imported. On your bank's website, download your activity as CSV "
                 + "(sometimes called 'spreadsheet' or 'Excel')."
         case .backup:
-            return "This is a My Private Tally backup. To use it, choose Restore from backup… (it replaces everything in the app)."
+            return "This is a Finance Tracker backup. To use it, choose Restore from backup… (it replaces everything in the app)."
         case .notText:
-            return "My Private Tally can't read this file. Choose a CSV file (text with columns separated by commas)."
+            return "Finance Tracker can't read this file. Choose a CSV file (text with columns separated by commas)."
+        case .bankFileUnreadable:
+            return "This bank file can't be read. It may be incomplete or damaged. Download it again from your bank's "
+                + "website (Quicken / QFX, OFX or QIF), or download the activity as CSV."
+        case .investmentDownload:
+            return "This investment file has no positions (holdings) in it, only trades. Finance Tracker imports an "
+                + "investment account's positions: download them on the brokerage's website (OFX / QFX with positions, "
+                + "or a positions CSV) and import that."
+        case let .otherCurrency(file, app):
+            return "This bank file is in \(file), and Finance Tracker keeps your money in \(app). Nothing was imported. "
+                + "Download the account's activity in \(app), or as CSV."
         }
     }
 }
@@ -47,6 +75,12 @@ public enum ImportRefusal: Error, Hashable, Sendable {
 /// The text encoding a file was read with (shown nowhere; tests and docs).
 public enum ImportEncoding: String, Hashable, Sendable {
     case utf8, utf8BOM, utf16LE, utf16BE, windows1252
+    /// An Excel workbook (I3, IMP-36): `text` is its sheet as CSV.
+    case xlsx
+    /// I4: an OFX / QFX bank download (`ImportTable.bankFile`; no rows).
+    case ofx
+    /// I4: a QIF file (`ImportTable.bankFile`; no rows).
+    case qif
 }
 
 /// A file's rows: every non-blank CSV record with the physical line it starts on (the number a
@@ -61,6 +95,19 @@ public struct ImportTable: Hashable, Sendable {
     /// The decoded text (BOM removed): positions and values files go to their own parsers with it.
     public var text: String
     public var encoding: ImportEncoding
+    /// `,`, `;` or tab, from the header line (IMP-5, I2).
+    public var delimiter: Character = ","
+    /// Non-blank rows above the header that were dropped (a title or a bank's summary lines, IMP-5, I3).
+    public var preambleRows = 0
+    /// I4: an OFX / QFX / QIF download, read into statements (then `rows` is empty).
+    public var bankFile: BankFile?
+
+    public init(rows: [Row], text: String, encoding: ImportEncoding, delimiter: Character = ",") {
+        self.rows = rows
+        self.text = text
+        self.encoding = encoding
+        self.delimiter = delimiter
+    }
 
     /// The first non-blank line as the user would read it (for "doesn't know this layout").
     public var firstLine: String {
@@ -83,7 +130,8 @@ public enum ImportReader {
         let ext = (fileName as NSString).pathExtension.lowercased()
         if ext == "numbers" { return .numbers }
         if isDirectory { return .backup }
-        if ext == "xlsx" || ext == "xls" || ext == "xlsm" { return .excel }
+        // I3: `.xlsx` / `.xlsm` are read (IMP-36); the old binary `.xls` is not.
+        if ext == "xls" { return .excel }
         if ext == "pdf" { return .pdf }
         if fileName.lowercased() == "backup.json" { return .backup }
         if let byteCount, byteCount > ImportLimits.maxBytes { return .tooLarge }
@@ -91,24 +139,154 @@ public enum ImportReader {
     }
 
     /// Bytes → table. Order: size, kind by magic bytes, encoding, row count (before CSV parsing), rows.
-    public static func read(_ data: Data, fileName: String = "") -> Result<ImportTable, ImportRefusal> {
+    /// `sheet`: a workbook's sheet the user chose (`ImportRefusal.severalSheets`); nil = the only one with data.
+    public static func read(_ data: Data, fileName: String = "", sheet: String? = nil) -> Result<ImportTable, ImportRefusal> {
         if let refused = refusal(fileName: fileName, byteCount: data.count) { return .failure(refused) }
         let head = [UInt8](data.prefix(8))
-        if head.starts(with: [0x50, 0x4B, 0x03, 0x04]) { return .failure(.excel) }        // a zip: xlsx (or numbers)
+        if head.starts(with: [0x50, 0x4B, 0x03, 0x04]) { return workbook(data, sheet: sheet) }        // a zip: an .xlsx
         if head.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) { return .failure(.excel) }        // old .xls
         if head.starts(with: Array("%PDF".utf8)) { return .failure(.pdf) }
         let (text, encoding) = decode(data)
         if text.unicodeScalars.contains(where: { $0.value == 0 }) { return .failure(.notText) }
+        // I4: bank downloads by their content; a `.ofx` / `.qfx` / `.qif` name that isn't one is refused.
+        if OFXReader.looksLikeOFX(text) { return bank(OFXReader.read(text)) }
+        if QIFReader.looksLikeQIF(text) { return bank(QIFReader.read(text)) }
+        if ["ofx", "qfx", "qif"].contains((fileName as NSString).pathExtension.lowercased()) { return .failure(.bankFileUnreadable) }
         if lineCount(text) > ImportLimits.maxRows + 1 { return .failure(.tooManyRows) }
         if looksLikeBackup(text) { return .failure(.backup) }
-        let rows = CSVCodec.records(text).compactMap { record -> ImportTable.Row? in
+        let delimiter = Self.delimiter(of: text)
+        let rows = CSVCodec.records(text, delimiter: delimiter).compactMap { record -> ImportTable.Row? in
             var fields = record.fields
             while let last = fields.last, last.trimmingCharacters(in: .whitespaces).isEmpty, fields.count > 1 { fields.removeLast() }
             guard fields.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
             return ImportTable.Row(line: record.line, fields: fields)
         }
+        return table(rows: rows, text: text, encoding: encoding, delimiter: Character(delimiter))
+    }
+
+    /// Non-blank rows → table, the header found in the first 50 rows (IMP-5, I3: a preamble above it is
+    /// dropped). Shared by CSV / text and `.xlsx` (whose rows carry the spreadsheet's row numbers).
+    static func table(rows: [ImportTable.Row], text: String, encoding: ImportEncoding, delimiter: Character) -> Result<ImportTable, ImportRefusal> {
         if rows.isEmpty { return .failure(.empty) }
-        return .success(ImportTable(rows: rows, text: text, encoding: encoding))
+        let start = headerIndex(rows)
+        var table = ImportTable(rows: Array(rows[start...]), text: text, encoding: encoding, delimiter: delimiter)
+        table.preambleRows = start
+        return .success(table)
+    }
+
+    // MARK: - Bank downloads (IMP-44, I4)
+
+    /// A bank file's statements as a table without rows (`bankFile`); refusals in the user's words.
+    static func bank(_ result: Result<BankFile, BankFileError>) -> Result<ImportTable, ImportRefusal> {
+        switch result {
+        case .failure(.unreadable): return .failure(.bankFileUnreadable)
+        case .failure(.investment): return .failure(.investmentDownload)
+        case .failure(.tooManyRows): return .failure(.tooManyRows)
+        case let .success(file):
+            // I4 part 2a: investment positions count as content (they go to the positions preview).
+            guard file.hasTransactions || file.hasInvestmentPositions else { return .failure(.empty) }
+            var table = ImportTable(rows: [], text: "", encoding: file.kind == .ofx ? .ofx : .qif)
+            table.bankFile = file
+            return .success(table)
+        }
+    }
+
+    // MARK: - Excel workbooks (IMP-36, I3)
+
+    /// An `.xlsx`: the one visible sheet with data (or the chosen one), as rows with Excel's row
+    /// numbers; anything unreadable, over the limits or bomb-like is refused calmly, nothing is kept.
+    static func workbook(_ data: Data, sheet chosen: String?) -> Result<ImportTable, ImportRefusal> {
+        switch XLSXReader.sheets(data) {
+        case .failure(.tooLarge): return .failure(.tooLarge)
+        case .failure(.tooManyRows): return .failure(.tooManyRows)
+        case .failure(.unreadable): return .failure(.workbookUnreadable)
+        case let .success(sheets):
+            let picked: XLSXSheet
+            if let chosen {
+                guard let s = sheets.first(where: { $0.name == chosen }) else { return .failure(.workbookUnreadable) }
+                picked = s
+            } else {
+                guard let first = sheets.first else { return .failure(.empty) }
+                if sheets.count > 1 { return .failure(.severalSheets(sheets.map(\.name))) }
+                picked = first
+            }
+            return table(rows: picked.rows, text: XLSXReader.csv(picked.rows), encoding: .xlsx, delimiter: ",")
+        }
+    }
+
+    // MARK: - Header below a title or preamble (IMP-5, I3)
+
+    /// Rows searched for the header (IMP-5).
+    public static let headerSearchRows = 50
+
+    /// Index of the header row: 0, unless row 0 isn't a header and a later row among the first 50 is
+    /// one that the next row proves — a row of at least two words with a date column ("Date",
+    /// "Posted Date", "Trans. Date", …), no number and no date in it, followed by a row with a date in
+    /// that column. Bank of America's summary lines (`Beginning balance …,,"1,000.00"`) and a
+    /// spreadsheet's title row above the header are dropped this way; a headerless file (Wells Fargo)
+    /// and a header without a date column (positions) keep row 0.
+    static func headerIndex(_ rows: [ImportTable.Row]) -> Int {
+        let limit = min(headerSearchRows, rows.count)
+        guard limit > 1, dateColumn(ofHeader: rows[0].fields) == nil else { return 0 }
+        for i in 1..<limit {
+            guard let column = dateColumn(ofHeader: rows[i].fields) else { continue }
+            guard i + 1 < rows.count else { return 0 }
+            let next = rows[i + 1].fields
+            if next.indices.contains(column), isDateCell(next[column]) { return i }
+        }
+        return 0
+    }
+
+    /// The date column of a row that reads as a header (≥ 2 non-empty cells, none a number or a date), else nil.
+    static func dateColumn(ofHeader fields: [String]) -> Int? {
+        let cells = fields.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard cells.filter({ !$0.isEmpty }).count >= 2 else { return nil }
+        var column: Int?
+        for (i, cell) in cells.enumerated() where !cell.isEmpty {
+            if ImportParser.amount(cell) != nil || isDateCell(cell) { return nil }
+            let key = ImportTable.key(cell)
+            if column == nil, key.hasSuffix("date") || ImportField.date.synonyms.contains(key) { column = i }
+        }
+        return column
+    }
+
+    /// A cell any known date rule reads (month first for `/`; header search only — never a row's date).
+    static func isDateCell(_ cell: String) -> Bool {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = Date()
+        let s = cell.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return false }
+        return ImportParser.day(s, calendar: calendar, now: now) != nil
+            || ImportParser.day(s, calendar: calendar, now: now, order: .dayFirst) != nil
+    }
+
+    // MARK: - Delimiter (IMP-5, I2)
+
+    /// The delimiter of the first non-blank line that has one (a title line above the header has
+    /// none, I3): whichever of `,` `;` and tab appears most often
+    /// outside quotes (a tie or none: `,`, then `;`). Excel writes `;` with a decimal comma; copied
+    /// spreadsheet cells and "Unicode Text" are tab-separated.
+    public static func delimiter(of text: String) -> Unicode.Scalar {
+        var counts: [Unicode.Scalar: Int] = [",": 0, ";": 0, "\t": 0]
+        var inQuotes = false
+        var sawContent = false
+        for c in text.unicodeScalars.prefix(100_000) {
+            if c == "\"" { inQuotes.toggle(); sawContent = true; continue }
+            if inQuotes { continue }
+            if c == "\n" || c == "\r" {
+                // A title line without any delimiter (a spreadsheet's title row) doesn't decide (I3).
+                if sawContent && counts.values.contains(where: { $0 > 0 }) { break }
+                sawContent = false
+                continue
+            }
+            if c == "\u{FEFF}" { continue }
+            if counts[c] != nil { counts[c]! += 1 }
+            if !CharacterSet.whitespaces.contains(c) || c == "\t" { sawContent = true }
+        }
+        let comma = counts[","]!, semicolon = counts[";"]!, tab = counts["\t"]!
+        if tab > comma && tab >= semicolon { return "\t" }
+        if semicolon > comma { return ";" }
+        return ","
     }
 
     // MARK: - Encodings (IMP-5)

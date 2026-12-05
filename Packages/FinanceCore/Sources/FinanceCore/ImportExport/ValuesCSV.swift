@@ -55,12 +55,19 @@ public enum ValuesCSV {
 
     // MARK: - Export
 
-    /// `date,account,value,note` — one row per value given (the caller leaves sample values out),
-    /// oldest first (then account name, then id: a stable order). `date` is the local day
-    /// (`yyyy-MM-dd`), `value` a plain decimal. RFC 4180 like the transactions export.
+    /// `date,account,value,note` — one row per VALUE-family point given (the caller leaves sample
+    /// values out), oldest first (then account name, then id: a stable order). Balance updates are
+    /// never exported here (ACC-18, ACC-GR-17: they would come back as investment values, or be
+    /// refused for their sign); `balanceUpdatesLeftOut` counts them for the result line. `date` is
+    /// the local day (`yyyy-MM-dd`), `value` a plain decimal. RFC 4180 like the transactions export.
     public static func export(valuations: [Valuation], accounts: [Account], calendar: Calendar) -> String {
+        CSVCodec.encode(rows(valuations: valuations, accounts: accounts, calendar: calendar))
+    }
+
+    /// The values export's rows as text, header first (the CSV and the workbook's Values sheet, XLSX1).
+    public static func rows(valuations: [Valuation], accounts: [Account], calendar: Calendar) -> [[String]] {
         let names = Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let sorted = valuations.sorted { a, b in
+        let sorted = valuations.filter { $0.family == .value }.sorted { a, b in
             let (da, db) = (calendar.startOfDay(for: a.date), calendar.startOfDay(for: b.date))
             if da != db { return da < db }
             let (na, nb) = (names[a.accountId] ?? "", names[b.accountId] ?? "")
@@ -72,7 +79,7 @@ public enum ValuesCSV {
             rows.append([TextParsing.ymdString(v.date, calendar: calendar), names[v.accountId] ?? "",
                          TextParsing.string(Valuation.normalize(v.value)), v.note])
         }
-        return CSVCodec.encode(rows)
+        return rows
     }
 
     /// `date,account,symbol,name,kind,quantity,price,value,cost_basis` — the holdings given (the caller
@@ -81,8 +88,17 @@ public enum ValuesCSV {
     /// orphan) has an empty date and comes last.
     public static func exportHoldings(holdings: [Holding], valuations: [Valuation], accounts: [Account],
                                       calendar: Calendar) -> String {
+        CSVCodec.encode(holdingsRows(holdings: holdings, valuations: valuations, accounts: accounts, calendar: calendar))
+    }
+
+    /// The holdings export's rows as text, header first (the CSV and the workbook's Holdings sheet, XLSX1).
+    public static func holdingsRows(holdings: [Holding], valuations: [Valuation], accounts: [Account],
+                                    calendar: Calendar) -> [[String]] {
         let names = Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let byId = Dictionary(valuations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Only value-family points date a holding (ACC-GR-17); a holding can't belong to a balance
+        // update (holdings come only from positions files), so none is lost by this.
+        let byId = Dictionary(valuations.filter { $0.family == .value }.map { ($0.id, $0) },
+                              uniquingKeysWith: { a, _ in a })
         let sorted = holdings.sorted { a, b in
             let (va, vb) = (byId[a.valuationId], byId[b.valuationId])
             switch (va, vb) {
@@ -105,7 +121,13 @@ public enum ValuesCSV {
                          names[h.accountId] ?? "", h.symbol, h.name, h.kindRaw, h.quantityText, h.priceText,
                          TextParsing.string(h.value), h.costBasisText])
         }
-        return CSVCodec.encode(rows)
+        return rows
+    }
+
+    /// The balance updates `export` leaves out (ACC-18's result line: "14 balance updates are in
+    /// backups only.").
+    public static func balanceUpdatesLeftOut(_ valuations: [Valuation]) -> Int {
+        valuations.filter { $0.family == .balance }.count
     }
 
     // MARK: - Import
@@ -236,11 +258,42 @@ public struct ValuesImportPlan: Hashable, Sendable {
         public var kind: InvestmentKind
         public var valueCount: Int
         public var id: String { name.lowercased() }
+        /// "Chase Checking", "Visa", "Mortgage": values are for investments, so it starts switched off.
+        public var looksLikeBankOrLoan: Bool { ValuesImportPlan.looksLikeBankOrLoan(name) }
+        /// The preview names the guessed investment kind ("(Brokerage)") only for an account that will be
+        /// created as one: a switched-off bank-looking account shows none (I2 NIT: "Chase Checking
+        /// (Brokerage)" read as a claim about the user's checking account).
+        public func showsGuessedKind(included: Bool) -> Bool { included || !looksLikeBankOrLoan }
     }
 
+    /// A name that reads as a bank, card, cash, loan or property account (I2 review): a new account of
+    /// that name starts switched off in the values preview ("Looks like a bank or loan account: values
+    /// here are for investments") — the user may switch it on. Investment words win ("Health Savings
+    /// HSA", "Brokerage Cash").
+    public static func looksLikeBankOrLoan(_ name: String) -> Bool {
+        let n = name.lowercased()
+        let words = Set(n.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+        let investmentWords = ["401k", "401(k)", "403b", "ira", "roth", "hsa", "529", "brokerage", "invest", "crypto",
+                               "coinbase", "bitcoin", "fidelity", "vanguard", "schwab", "robinhood", "etrade", "pension", "stock"]
+        if investmentWords.contains(where: { words.contains($0) || ($0.count > 4 && n.contains($0)) }) { return false }
+        if !words.isDisjoint(with: ["house", "home", "car", "auto", "property", "mortgage", "loan", "heloc", "vehicle"]) {
+            return true
+        }
+        switch TransactionCSV.guessAccount(name).type {
+        case .checking, .savings, .creditCard, .cash, .loan, .property: return true
+        case .investment, .other: return false
+        }
+    }
+
+    /// The new accounts switched off before the user chooses: those that look like bank or loan accounts.
+    public var defaultSkippedNewAccounts: Set<String> { Set(newAccounts.filter(\.looksLikeBankOrLoan).map(\.id)) }
+
     public var additions: [Addition]
-    /// Same day, same value (after cents): nothing to do.
+    /// Same day, same value (after cents): nothing to do — unless it is a sample value (`changes`
+    /// adopts it as yours, backlog 7 decision 2026-11-08).
     public var alreadyThere: Int
+    /// The ids of the values that are already there, in file order (`alreadyThere` of them).
+    public var alreadyThereIds: [UUID] = []
     public var differences: [Difference]
     public var newAccounts: [NewAccount]
     /// The file's skipped lines plus the plan's own (non-investment account, has holdings, earlier
@@ -251,11 +304,49 @@ public struct ValuesImportPlan: Hashable, Sendable {
     public var summary: String { summary(skippedNewAccounts: []) }
 
     /// The summary for the user's choices: additions to a switched-off new account are not counted.
-    public func summary(skippedNewAccounts: Set<String>) -> String {
+    /// `sampleIds`: the store's sample values — a sample value isn't "yours", so the line says
+    /// "sample data" for those (backlog 7): "0 to add · 2 already there (1 sample value becomes yours) ·
+    /// 1 differs from the sample data".
+    public func summary(skippedNewAccounts: Set<String>, sampleIds: Set<UUID> = []) -> String {
         let adding = additions(skippedNewAccounts: skippedNewAccounts).count
-        var parts = ["\(adding) to add", "\(alreadyThere) already there"]
-        parts.append(differences.count == 1 ? "1 differs from yours" : "\(differences.count) differ from yours")
+        var parts = ["\(adding) to add"]
+        let adopted = alreadyThereIds.filter(sampleIds.contains).count
+        parts.append(adopted == 0 ? "\(alreadyThere) already there"
+                     : "\(alreadyThere) already there (\(adopted == 1 ? "1 sample value becomes" : "\(adopted) sample values become") yours)")
+        let sample = differences.filter { sampleIds.contains($0.existing.id) }.count
+        let yours = differences.count - sample
+        func differ(_ n: Int) -> String { n == 1 ? "1 differs" : "\(n) differ" }
+        switch (yours, sample) {
+        case (_, 0): parts.append("\(differ(yours)) from yours")
+        case (0, _): parts.append("\(differ(sample)) from the sample data")
+        default: parts.append("\(differ(differences.count)) (\(yours) from yours, \(sample) from the sample data)")
+        }
         return parts.joined(separator: " · ")
+    }
+
+    /// The differences section's header: "Different from yours (2)" / "… from the sample data (1)" /
+    /// "… from yours or the sample data (3)".
+    public func differencesHeader(sampleIds: Set<UUID> = []) -> String {
+        let sample = differences.filter { sampleIds.contains($0.existing.id) }.count
+        let whose = sample == 0 ? "yours" : sample == differences.count ? "the sample data" : "yours or the sample data"
+        return "Different from \(whose) (\(differences.count))"
+    }
+
+    /// The differences section's footer.
+    public func differencesFooter(sampleIds: Set<UUID> = []) -> String {
+        guard differences.contains(where: { sampleIds.contains($0.existing.id) }) else {
+            return "Each value stays as you have it unless you switch it on to use the file's value."
+        }
+        return "Each value stays as it is unless you switch it on to use the file's value. A sample value you switch "
+            + "on becomes yours; one you keep stays sample data."
+    }
+
+    /// The "keep all" side of the differences toggle: "Keep yours for all 2" / "Keep the sample values
+    /// for all 1" / "Keep the current values for all 3".
+    public func keepAllTitle(sampleIds: Set<UUID> = []) -> String {
+        let sample = differences.filter { sampleIds.contains($0.existing.id) }.count
+        let what = sample == 0 ? "yours" : sample == differences.count ? "the sample values" : "the current values"
+        return "Keep \(what) for all \(differences.count)"
     }
 
     /// The additions that would be written: those to an existing account, and those to a new account
@@ -301,14 +392,19 @@ public struct ValuesImportPlan: Hashable, Sendable {
 
     /// Why applying would change nothing, for the preview's hint under a disabled Import; nil when
     /// the choices do change something.
-    public func nothingToChangeHint(useFileFor: Set<Int> = [], skippedNewAccounts: Set<String> = []) -> String? {
+    public func nothingToChangeHint(useFileFor: Set<Int> = [], skippedNewAccounts: Set<String> = [],
+                                    sampleIds: Set<UUID> = []) -> String? {
         let adding = additions(skippedNewAccounts: skippedNewAccounts)
-        guard adding.isEmpty, differences.allSatisfy({ !useFileFor.contains($0.line) }) else { return nil }
+        guard adding.isEmpty, differences.allSatisfy({ !useFileFor.contains($0.line) }),
+              !alreadyThereIds.contains(where: sampleIds.contains) else { return nil }
         if additions.isEmpty && differences.isEmpty && alreadyThere == 0 {
             return "Nothing to import: every line was skipped (see Skipped lines)."
         }
         if !additions.isEmpty && differences.isEmpty {
             return "Nothing to import: the new accounts are switched off."
+        }
+        if differences.contains(where: { sampleIds.contains($0.existing.id) }) {
+            return "Nothing to change: every value is already there or kept as it is."
         }
         return "Nothing to change: every value is already there or kept as yours."
     }
@@ -319,17 +415,23 @@ public struct ValuesImportPlan: Hashable, Sendable {
         public var newAccounts: [Account]
         public var inserts: [Valuation]
         public var updates: [Valuation]
-        public var isEmpty: Bool { inserts.isEmpty && updates.isEmpty }
+        /// Sample values equal to the file's: only their sample flag is cleared (they become yours;
+        /// value, day, note and source unchanged) — the file says they are yours, and a sample value
+        /// is removed by Clear sample data and left out of backups (backlog 7 decision 2026-11-08).
+        public var adopt: [UUID]
+        public var isEmpty: Bool { inserts.isEmpty && updates.isEmpty && adopt.isEmpty }
 
-        public init(newAccounts: [Account], inserts: [Valuation], updates: [Valuation]) {
+        public init(newAccounts: [Account], inserts: [Valuation], updates: [Valuation], adopt: [UUID] = []) {
             self.newAccounts = newAccounts
             self.inserts = inserts
             self.updates = updates
+            self.adopt = adopt
         }
     }
 
-    public func changes(useFileFor: Set<Int> = [], skippedNewAccounts: Set<String> = [], accounts: [Account],
-                        calendar: Calendar, now: Date) -> Changes {
+    /// `sampleIds`: the store's sample values; those already there become `adopt`.
+    public func changes(useFileFor: Set<Int> = [], skippedNewAccounts: Set<String> = [], sampleIds: Set<UUID> = [],
+                        accounts: [Account], calendar: Calendar, now: Date) -> Changes {
         var nextSort = (accounts.map(\.sortOrder).max() ?? -1) + 1
         var created: [String: Account] = [:]
         var newAccountsOut: [Account] = []
@@ -360,7 +462,8 @@ public struct ValuesImportPlan: Hashable, Sendable {
             v.updatedAt = now
             updates.append(v)
         }
-        return Changes(newAccounts: newAccountsOut, inserts: inserts, updates: updates)
+        return Changes(newAccounts: newAccountsOut, inserts: inserts, updates: updates,
+                       adopt: alreadyThereIds.filter(sampleIds.contains))
     }
 
     public static func make(file: ValuesFile, accounts: [Account], valuations: [Valuation], holdings: [Holding],
@@ -376,11 +479,16 @@ public struct ValuesImportPlan: Hashable, Sendable {
         // Existing values by account and day, built once (O(values)), instead of filtering every
         // value for each file row. `ValueHistory.existing` still picks the winner of that day.
         var byAccountDay: [UUID: [Date: [Valuation]]] = [:]
-        for v in valuations { byAccountDay[v.accountId, default: [:]][calendar.startOfDay(for: v.date), default: []].append(v) }
+        // Value-family points only (ACC-GR-13 / -16): a values file never compares with, replaces or
+        // counts a balance update.
+        for v in valuations where v.family == .value {
+            byAccountDay[v.accountId, default: [:]][calendar.startOfDay(for: v.date), default: []].append(v)
+        }
 
         var additions: [Addition] = []
         var differences: [Difference] = []
         var same = 0
+        var sameIds: [UUID] = []
         var newCounts: [String: (name: String, count: Int)] = [:]
         var newOrder: [String] = []
         for r in file.rows {
@@ -413,10 +521,11 @@ public struct ValuesImportPlan: Hashable, Sendable {
             }
             let account = pool[0]
             let sameDay = byAccountDay[account.id]?[calendar.startOfDay(for: r.day)] ?? []
-            if let existing = ValueHistory.existing(accountId: account.id, day: r.day, valuations: sameDay,
-                                                    calendar: calendar) {
+            if let existing = ValueHistory.existing(accountId: account.id, family: .value, day: r.day,
+                                                    valuations: sameDay, calendar: calendar) {
                 if Valuation.normalize(existing.value) == r.value {
                     same += 1
+                    sameIds.append(existing.id)
                 } else if withHoldings.contains(existing.id) {
                     skipped.append(SkippedRow(row: r.line, reason: "Has holdings from a file; re-import positions instead"))
                 } else {
@@ -433,7 +542,7 @@ public struct ValuesImportPlan: Hashable, Sendable {
                        valueCount: newCounts[id]!.count)
         }
         skipped.sort { $0.row < $1.row }
-        return ValuesImportPlan(additions: additions, alreadyThere: same, differences: differences,
+        return ValuesImportPlan(additions: additions, alreadyThere: same, alreadyThereIds: sameIds, differences: differences,
                                 newAccounts: newAccounts, skipped: skipped)
     }
 }

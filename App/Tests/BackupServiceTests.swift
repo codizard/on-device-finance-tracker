@@ -358,6 +358,77 @@ final class BackupServiceTests: XCTestCase {
         XCTAssertEqual(children(of: receipts), ["old.jpg"])
     }
 
+    /// S-N12: staging fails on the 2nd of 3 photos → nothing changed, no staging folder left, the
+    /// current photos untouched (GR-3 order).
+    func testPartialStagingFailureChangesNothing() throws {
+        let source = try makeContext()
+        try populate(source)
+        var document = try BackupService.makeDocument(context: source, now: day(10))
+        let account = try XCTUnwrap(document.accounts.first)
+        var receipts: [String: Data] = [:]
+        for i in 0..<3 {
+            let name = "photo-\(i).jpg"
+            receipts[name] = Data([UInt8(i), 1, 2, 3])
+            document.transactions.append(FinanceCore.Transaction(date: day(20 + i), amount: 1, type: .expense, accountId: account.id,
+                                                                 receipt: ReceiptAttachment(fileName: name, createdAt: day(20))))
+        }
+        let folder = try writeFolder(document, receipts: receipts)
+        defer { cleanUp(folder) }
+        let package = try BackupService.readBackupContents(folder: folder)
+        XCTAssertEqual(package.receiptCount, 3)
+        let (root, current) = try makeReceiptsRoot(oldFile: "old.jpg", oldBytes: Data([1]))
+        defer { cleanUp(root) }
+        let (target, mineId) = try populatedTargetWithUserTransaction()
+        var copies = 0
+        var failing = BackupService.ReceiptFileOperations.live
+        failing.copy = { from, to in
+            copies += 1
+            if copies == 2 { throw CocoaError(.fileWriteOutOfSpace) }
+            return try BackupService.copyStreaming(from: from, to: to).sha256
+        }
+        XCTAssertThrowsError(try BackupService.restore(package, context: target, receiptsDirectory: current, fileOperations: failing)) { error in
+            guard case BackupService.RestoreError.nothingChanged = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(copies, 2)
+        XCTAssertEqual(try target.fetch(FetchDescriptor<TransactionRecord>()).map(\.id), [mineId])
+        XCTAssertEqual(children(of: root), ["Receipts"], "the staging folder with the 1st photo is gone")
+        XCTAssertEqual(children(of: current), ["old.jpg"])
+    }
+
+    /// GR-19 N-1: a successful restore forgets the bank-alert log (its rows were replaced) and keeps
+    /// the learned accounts; a restore that changed nothing keeps the log.
+    func testRestoreForgetsTheBankAlertLogOnlyWhenItReplaced() throws {
+        let defaults = UserDefaults.standard
+        let savedLog = defaults.object(forKey: BankAlertService.logKey)
+        let savedLearned = defaults.object(forKey: BankAlertService.learnedAccountsKey)
+        defer {
+            defaults.set(savedLog, forKey: BankAlertService.logKey)
+            defaults.set(savedLearned, forKey: BankAlertService.learnedAccountsKey)
+        }
+        let log = Data(#"[{"marker":"N-1"}]"#.utf8)
+        let learned = Data(#"{"x":"y"}"#.utf8)
+        defaults.set(log, forKey: BankAlertService.logKey)
+        defaults.set(learned, forKey: BankAlertService.learnedAccountsKey)
+
+        let source = try makeContext()
+        try populate(source)
+        let folder = try writeFolder(try BackupService.makeDocument(context: source, now: day(10)), receipts: [receiptFileName: receiptBytes])
+        defer { cleanUp(folder) }
+        let package = try BackupService.readBackupContents(folder: folder)
+        let (root, receipts) = try makeReceiptsRoot(oldFile: "old.jpg", oldBytes: Data([1]))
+        defer { cleanUp(root) }
+        // Nothing changed (staging fails) → the log stays.
+        let (target, _) = try populatedTargetWithUserTransaction()
+        var failing = BackupService.ReceiptFileOperations.live
+        failing.copy = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        XCTAssertThrowsError(try BackupService.restore(package, context: target, receiptsDirectory: receipts, fileOperations: failing))
+        XCTAssertEqual(defaults.data(forKey: BankAlertService.logKey), log, "nothing changed: the log is kept")
+        // Replaced → the log goes, the learned accounts stay.
+        try BackupService.restore(package, context: target, receiptsDirectory: receipts)
+        XCTAssertNil(defaults.object(forKey: BankAlertService.logKey), "the log named rows that were replaced")
+        XCTAssertEqual(defaults.data(forKey: BankAlertService.learnedAccountsKey), learned)
+    }
+
     // MARK: - Sample data is not backed up (W16)
 
     func testBackupExcludesSampleDataButKeepsSampleAccountsUserDataUses() throws {
@@ -389,5 +460,281 @@ final class BackupServiceTests: XCTestCase {
         let accountIds = Set(document.accounts.map(\.id))
         XCTAssertTrue(document.transactions.allSatisfy { accountIds.contains($0.accountId) },
                       "no transaction references an account missing from the backup")
+    }
+
+    // MARK: - Automatic backup AB1: incomplete folders (B11, AB-GR-20) and streaming (B3, AB-34)
+
+    /// An automatic backup's folder (claim + manifest listing every file with its size and hash).
+    private func writeAutomaticFolder(_ document: BackupDocument, receipts: [String: Data], name: String? = nil) throws -> URL {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BackupServiceTests-\(UUID().uuidString)", isDirectory: true)
+        let folder = parent.appendingPathComponent(name ?? "FinanceTrackerBackup-2026-11-03-0914-a1b2", isDirectory: true)
+        let receiptsDir = folder.appendingPathComponent(BackupService.receiptsFolderName, isDirectory: true)
+        try FileManager.default.createDirectory(at: receiptsDir, withIntermediateDirectories: true)
+        var files: [AutoBackupInfo.File] = []
+        func put(_ path: String, _ data: Data) throws {
+            try data.write(to: folder.appendingPathComponent(path))
+            files.append(.init(path: path, size: Int64(data.count), sha256: BackupService.sha256(of: data)))
+        }
+        try put("inprogress.json", try AutoBackupClaim(installId: "A1B2C3D4-0000-4000-8000-000000000001", runId: UUID().uuidString,
+                                                       createdAt: day(10)).encoded())
+        try put("backup.json", try BackupCodec.encode(document))
+        for (fileName, data) in receipts { try put("receipts/\(fileName)", data) }
+        try put("finance-transactions-2026-11-03.csv", Data("date\r\n".utf8))
+        let info = AutoBackupInfo(installId: "A1B2C3D4-0000-4000-8000-000000000001", runId: UUID().uuidString, sequence: 1,
+                                  folderName: folder.lastPathComponent, createdAt: day(10), reason: .daily, appVersion: "t",
+                                  backupSchemaVersion: 5, counts: .init(receipts: receipts.count), unreadable: [], files: files)
+        try info.encoded().write(to: folder.appendingPathComponent("backup-info.json"))
+        return folder
+    }
+
+    private func storeBytes(_ context: ModelContext) throws -> Data {
+        try BackupCodec.encode(BackupService.makeDocument(context: context, now: day(0)))
+    }
+
+    func testIncompleteAutomaticFolderIsRefused() throws {
+        let source = try makeContext()
+        try populate(source)
+        let document = try BackupService.makeDocument(context: source, now: day(10))
+        let (target, _) = try populatedTargetWithUserTransaction()
+        let before = try storeBytes(target)
+
+        func refused(_ label: String, _ change: (URL) throws -> URL) throws {
+            let folder = try writeAutomaticFolder(document, receipts: [receiptFileName: receiptBytes])
+            defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+            let url = try change(folder)
+            XCTAssertThrowsError(try BackupService.readBackup(at: url), label) { error in
+                XCTAssertEqual(error as? BackupService.ServiceError, .incomplete, label)
+                XCTAssertEqual(error.localizedDescription, "This backup is incomplete (it may still be uploading).")
+            }
+            XCTAssertEqual(try storeBytes(target), before, "\(label): store byte-identical")
+        }
+        try refused("a listed file missing") { folder in
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("finance-transactions-2026-11-03.csv"))
+            return folder
+        }
+        try refused("a listed receipt missing") { folder in
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("receipts/\(self.receiptFileName)"))
+            return folder
+        }
+        try refused("a size differs (half uploaded)") { folder in
+            let url = folder.appendingPathComponent("backup.json")
+            let data = try Data(contentsOf: url)
+            try data.prefix(data.count - 10).write(to: url)
+            return folder
+        }
+        try refused("a run's temp folder") { folder in
+            let temp = folder.deletingLastPathComponent().appendingPathComponent(".FinanceTrackerBackup-inprogress-\(UUID().uuidString)")
+            try FileManager.default.moveItem(at: folder, to: temp)
+            return temp
+        }
+        try refused("a claim without a manifest") { folder in
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("backup-info.json"))
+            return folder
+        }
+        try refused("an unreadable manifest") { folder in
+            try Data("{".utf8).write(to: folder.appendingPathComponent("backup-info.json"))
+            return folder
+        }
+        // G-B1 (probe P1): a LISTED photo that can't be read (still downloading, no access) → incomplete,
+        // never restored without it.
+        try refused("a listed receipt unreadable") { folder in
+            try FileManager.default.setAttributes([.posixPermissions: 0],
+                                                  ofItemAtPath: folder.appendingPathComponent("receipts/\(self.receiptFileName)").path)
+            return folder
+        }
+        // A newer build's manifest: its file list's sizes are still checked (G-N6).
+        try refused("a newer manifest's listed file missing") { folder in
+            let url = folder.appendingPathComponent("backup-info.json")
+            let text = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 2")
+            XCTAssertTrue(text.contains("\"version\" : 2"))
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("finance-transactions-2026-11-03.csv"))
+            return folder
+        }
+        // A receipt whose bytes differ from its recorded hash (same size) is refused as damaged.
+        let folder = try writeAutomaticFolder(document, receipts: [receiptFileName: receiptBytes])
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        var bytes = receiptBytes
+        bytes[0] ^= 1
+        try bytes.write(to: folder.appendingPathComponent("receipts/\(receiptFileName)"))
+        XCTAssertThrowsError(try BackupService.readBackup(at: folder)) { error in
+            XCTAssertEqual(error as? BackupService.ServiceError, .damagedReceipt(receiptFileName))
+        }
+        XCTAssertEqual(try storeBytes(target), before)
+        // Complete → reads, and restores.
+        try receiptBytes.write(to: folder.appendingPathComponent("receipts/\(receiptFileName)"))
+        let package = try BackupService.readBackup(at: folder)
+        XCTAssertEqual(package.receiptCount, 1)
+        let (root, receipts) = try makeReceiptsRoot(oldFile: "old.jpg", oldBytes: Data([1]))
+        defer { cleanUp(root) }
+        try BackupService.restore(package, context: target, receiptsDirectory: receipts)
+        XCTAssertEqual(try Data(contentsOf: receipts.appendingPathComponent(receiptFileName)), receiptBytes)
+    }
+
+    /// AB2 report (order of checks): an automatic backup's folder whose `backup.json` isn't there (yet)
+    /// is refused as INCOMPLETE, not "not a backup folder" — the refusal itself is unchanged: nothing is
+    /// read, restored or written, the store and the folder stay byte-identical. A folder with neither a
+    /// manifest nor a claim is still "not a backup folder".
+    func testManifestFolderWithoutBackupJSONIsRefusedAsIncomplete() throws {
+        let source = try makeContext()
+        try populate(source)
+        let document = try BackupService.makeDocument(context: source, now: day(10))
+        let (target, _) = try populatedTargetWithUserTransaction()
+        let before = try storeBytes(target)
+
+        func tree(_ folder: URL) -> [String: Data] {
+            var out: [String: Data] = [:]
+            guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return out }
+            for case let url as URL in walker { out[url.path] = (try? Data(contentsOf: url)) ?? Data() }
+            return out
+        }
+        func refused(_ label: String, expected: BackupService.ServiceError, _ change: (URL) throws -> Void) throws {
+            let folder = try writeAutomaticFolder(document, receipts: [receiptFileName: receiptBytes])
+            defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("backup.json"))
+            try change(folder)
+            let files = tree(folder)
+            XCTAssertThrowsError(try BackupService.readBackup(at: folder), label) { error in
+                XCTAssertEqual(error as? BackupService.ServiceError, expected, label)
+                if expected == .incomplete {
+                    XCTAssertEqual(error.localizedDescription, "This backup is incomplete (it may still be uploading).", label)
+                }
+            }
+            XCTAssertThrowsError(try BackupService.readBackupContents(folder: folder), label)
+            XCTAssertEqual(try storeBytes(target), before, "\(label): nothing restored, store byte-identical")
+            XCTAssertEqual(tree(folder), files, "\(label): the folder is unchanged")
+        }
+        try refused("manifest and claim, no backup.json", expected: .incomplete) { _ in }
+        try refused("manifest only, no backup.json", expected: .incomplete) { folder in
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("inprogress.json"))
+        }
+        try refused("claim only, no backup.json", expected: .incomplete) { folder in
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("backup-info.json"))
+        }
+        try refused("neither: not a backup folder", expected: .notABackupFolder) { folder in
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("backup-info.json"))
+            try FileManager.default.removeItem(at: folder.appendingPathComponent("inprogress.json"))
+        }
+    }
+
+    /// GR-19 N-3: a folder with an automatic backup's FINAL name but neither manifest nor claim is
+    /// incomplete (never a manual restore with photos "missing"); the same files under a manual
+    /// backup's name (or any other) restore as before.
+    func testAutomaticNameWithoutManifestIsIncomplete() throws {
+        let source = try makeContext()
+        try populate(source)
+        let document = try BackupService.makeDocument(context: source, now: day(10))
+        let (target, _) = try populatedTargetWithUserTransaction()
+        let before = try storeBytes(target)
+        let folder = try writeAutomaticFolder(document, receipts: [receiptFileName: receiptBytes])
+        let parent = folder.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("backup-info.json"))
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("inprogress.json"))
+        // The receipt not there yet either: as a manual backup it would restore with the photo "missing".
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("receipts/\(receiptFileName)"))
+        var current = folder
+        for name in ["FinanceTrackerBackup-2026-11-03-0914-a1b2", "FinanceTrackerBackup-2026-11-03-0914-a1b2-2"] {
+            let url = parent.appendingPathComponent(name)
+            if url != current { try FileManager.default.moveItem(at: current, to: url) }
+            current = url
+            XCTAssertThrowsError(try BackupService.readBackup(at: url), name) { error in
+                XCTAssertEqual(error as? BackupService.ServiceError, .incomplete, name)
+            }
+            XCTAssertEqual(try storeBytes(target), before, "\(name): store byte-identical")
+        }
+        // Other names (a manual backup's, a renamed copy) → read as a manual backup, as before.
+        for name in ["FinanceTrackerBackup-2026-11-03", "FinanceTrackerBackup-2026-11-03 2", "FinanceTrackerBackup-2026-11-03-0914-a1b2 copy"] {
+            let url = parent.appendingPathComponent(name)
+            try FileManager.default.moveItem(at: current, to: url)
+            current = url
+            let package = try BackupService.readBackup(at: url)
+            XCTAssertEqual(package.missingReceipts, [receiptFileName], name)
+        }
+    }
+
+    /// GR-19 N-2: an automatic backup's `backup.json` whose bytes differ from the manifest's sha256
+    /// (same size, still decodes) is refused as damaged and nothing changes; the original restores.
+    func testBackupJSONHashMismatchIsRefusedAsDamaged() throws {
+        let source = try makeContext()
+        try populate(source)
+        let document = try BackupService.makeDocument(context: source, now: day(10))
+        let (target, _) = try populatedTargetWithUserTransaction()
+        let before = try storeBytes(target)
+        let folder = try writeAutomaticFolder(document, receipts: [receiptFileName: receiptBytes])
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        let json = folder.appendingPathComponent("backup.json")
+        let original = try Data(contentsOf: json)
+        let text = try XCTUnwrap(String(data: original, encoding: .utf8))
+        XCTAssertTrue(text.contains("Whole Foods"))
+        let changed = Data(text.replacingOccurrences(of: "Whole Foods", with: "Whole Fools").utf8)
+        XCTAssertEqual(changed.count, original.count, "same size: the size check alone passes")
+        XCTAssertNoThrow(try BackupCodec.decode(changed), "and it still decodes")
+        try changed.write(to: json)
+        XCTAssertThrowsError(try BackupService.readBackup(at: folder)) { error in
+            XCTAssertEqual(error as? BackupService.ServiceError, .damagedBackup)
+            XCTAssertEqual(error.localizedDescription, "The backup could not be read: backup.json is damaged.")
+        }
+        XCTAssertEqual(try storeBytes(target), before, "nothing restored")
+        // The original bytes → reads and restores.
+        try original.write(to: json)
+        let package = try BackupService.readBackup(at: folder)
+        let (root, receipts) = try makeReceiptsRoot(oldFile: "old.jpg", oldBytes: Data([1]))
+        defer { cleanUp(root) }
+        try BackupService.restore(package, context: target, receiptsDirectory: receipts)
+        XCTAssertEqual(BackupService.recordCounts(context: target).transactions, 3)
+    }
+
+    func testManualBackupWithoutInfoStillRestores() throws {
+        let source = try makeContext()
+        try populate(source)
+        let document = try BackupService.makeDocument(context: source, now: day(10))
+        let folder = try writeFolder(document, receipts: [receiptFileName: receiptBytes])
+        defer { cleanUp(folder) }
+        // Extra files a user may keep next to a manual backup are ignored, as always.
+        try Data("notes".utf8).write(to: folder.appendingPathComponent("my notes.txt"))
+        let package = try BackupService.readBackup(at: folder)
+        XCTAssertEqual(package.receiptCount, 1)
+        XCTAssertTrue(package.missingReceipts.isEmpty)
+        let (root, receipts) = try makeReceiptsRoot(oldFile: "old.jpg", oldBytes: Data([1]))
+        defer { cleanUp(root) }
+        let target = try makeContext()
+        try BackupService.restore(package, context: target, receiptsDirectory: receipts)
+        XCTAssertEqual(BackupService.recordCounts(context: target).transactions, 3)
+        XCTAssertEqual(children(of: receipts), [receiptFileName])
+        XCTAssertEqual(try Data(contentsOf: receipts.appendingPathComponent(receiptFileName)), receiptBytes)
+    }
+
+    /// B3: the read holds no photo in memory; staging copies file to file and refuses a photo that
+    /// changed since the preview (nothing changed then).
+    func testStreamingRestoreStagesFileToFileAndRefusesAChangedFolder() throws {
+        let source = try makeContext()
+        try populate(source)
+        let document = try BackupService.makeDocument(context: source, now: day(10))
+        let folder = try writeFolder(document, receipts: [receiptFileName: receiptBytes])
+        defer { cleanUp(folder) }
+        let package = try BackupService.readBackupContents(folder: folder)
+        guard case .file(let sha, let size)? = package.receiptSources[receiptFileName] else { return XCTFail("a file source") }
+        XCTAssertEqual(sha, BackupService.sha256(of: receiptBytes))
+        XCTAssertEqual(size, Int64(receiptBytes.count))
+        // The photo changed after the preview: the restore changes nothing.
+        try Data([9, 9, 9, 9, 9, 9, 9]).write(to: folder.appendingPathComponent("receipts/\(receiptFileName)"))
+        let (root, receipts) = try makeReceiptsRoot(oldFile: "old.jpg", oldBytes: Data([1]))
+        defer { cleanUp(root) }
+        let (target, mineId) = try populatedTargetWithUserTransaction()
+        XCTAssertThrowsError(try BackupService.restore(package, context: target, receiptsDirectory: receipts)) { error in
+            guard case BackupService.RestoreError.nothingChanged = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(try target.fetch(FetchDescriptor<TransactionRecord>()).map(\.id), [mineId])
+        XCTAssertEqual(children(of: receipts), ["old.jpg"])
+        XCTAssertEqual(children(of: root), ["Receipts"], "staging removed")
+        // A failing copy is a failed staging too (GR-3 order unchanged).
+        try receiptBytes.write(to: folder.appendingPathComponent("receipts/\(receiptFileName)"))
+        var failing = BackupService.ReceiptFileOperations.live
+        failing.copy = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        XCTAssertThrowsError(try BackupService.restore(package, context: target, receiptsDirectory: receipts, fileOperations: failing))
+        XCTAssertEqual(try target.fetch(FetchDescriptor<TransactionRecord>()).map(\.id), [mineId])
+        XCTAssertEqual(children(of: receipts), ["old.jpg"])
     }
 }

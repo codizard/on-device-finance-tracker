@@ -16,7 +16,9 @@ final class ImportTests: FinanceUITestCase {
     }
 
     private func scrollTo(_ element: XCUIElement) {
-        for _ in 0..<12 where !(element.exists && element.isHittable) { app.swipeUp() }
+        // Fully on screen, clear of the home indicator (a row half under it doesn't open its menu).
+        let limit = app.windows.firstMatch.frame.maxY - 120
+        for _ in 0..<12 where !(element.exists && element.isHittable && element.frame.maxY < limit) { app.swipeUp() }
     }
 
     /// Import / Export → "Import a file…" → the transactions preview.
@@ -287,6 +289,16 @@ final class ImportTests: FinanceUITestCase {
         expectation(for: expected, evaluatedWith: note)
         waitForExpectations(timeout: 5)
         snap("21-balance-today")
+        // A2 follow-up: ± makes it a credit (owing −300 = +$300.00 today), and back.
+        let sign = id("importAccounts.sign.0")
+        sign.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Starting balance -$25.88"), evaluatedWith: note)
+        waitForExpectations(timeout: 5)
+        XCTAssertEqual(owe.value as? String, "-300")
+        snap("21b-balance-today-credit")
+        sign.tap()
+        expectation(for: expected, evaluatedWith: note)
+        waitForExpectations(timeout: 5)
         app.navigationBars["Accounts"].buttons.firstMatch.tap()
         XCTAssertTrue(wait(id("importPreview.totals")).label.hasSuffix("1 transfer"), id("importPreview.totals").label)
         importAndWaitGone("Import from Mint")

@@ -23,6 +23,7 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var heroIconSize: CGFloat = 56
     @Query(sort: \AppSettingsRecord.createdAt) private var settingsRows: [AppSettingsRecord]
+    @Query private var accountRecords: [AccountRecord]
 
     enum Step: Int, CaseIterable {
         case welcome, currency, start, account, move, imported
@@ -41,7 +42,18 @@ struct OnboardingView: View {
     @State private var currencyCode: String = Money.defaultCurrencyCode
     @State private var accountName = ""
     @State private var accountType: AccountType = .checking
-    @State private var openingBalance: Decimal? = 0
+    /// Empty (placeholder "0"), not a prefilled 0 the user has to delete (F1).
+    /// "Opening balance" / "What you owed at the start" (positive for a card or loan; A3 review).
+    @State private var opening = OpeningBalanceEntry(stored: nil)
+    // The rest of Add Account's fields (F1: onboarding mirrors it).
+    @State private var accountOwner: AccountOwner = .me
+    /// The picked kind (raw); nil = the type's first one (Taxable brokerage, Mortgage, Home).
+    @State private var kindRaw: String?
+    @State private var institution = ""
+    @State private var currentValue: Decimal?
+    @State private var valueDay = Date()
+    /// The first account once saved: a retry after a later failure never adds it twice.
+    @State private var createdAccountId: UUID?
     /// false = "Skip, I'll add later".
     @State private var addsAccount = true
     @State private var isFinishing = false
@@ -53,9 +65,39 @@ struct OnboardingView: View {
     @State private var isPicking = false
     @State private var importResultLine: String?
     @State private var importRecurringLine: String?
+    /// MOVE1: the step-by-step checklist (a sheet) and the result lines of the imports made in it.
+    @State private var isShowingMoveChecklist = false
+    @State private var moveResultLines: [String] = []
 
     private var trimmedAccountName: String {
         accountName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // The same name rules as Add Account (ACC-21).
+    private var shownKind: String? {
+        let options = AccountKindUI.options(for: accountType).map(\.raw)
+        return kindRaw.flatMap { options.contains($0) ? $0 : nil } ?? options.first
+    }
+
+    private var namingInstitution: String { AccountFormSections.showsInstitution(accountType) ? institution : "" }
+
+    private var rawSuggestion: String? {
+        Institutions.suggestedName(institution: namingInstitution, type: accountType, kindRaw: shownKind ?? "",
+                                   used: Institutions.used(by: accountRecords.toDomain()))
+    }
+
+    private var suggestedName: String? {
+        guard trimmedAccountName.isEmpty, let s = rawSuggestion,
+              !Institutions.nameClashes(s, accounts: accountRecords.toDomain(), excluding: nil) else { return nil }
+        return s
+    }
+
+    private var nameToSave: String { trimmedAccountName.isEmpty ? (suggestedName ?? "") : trimmedAccountName }
+
+    private var nameHint: String? {
+        let n = trimmedAccountName.isEmpty ? rawSuggestion : trimmedAccountName
+        guard let n, Institutions.nameClashes(n, accounts: accountRecords.toDomain(), excluding: nil) else { return nil }
+        return Institutions.clashHint(n, type: accountType)
     }
 
     var body: some View {
@@ -92,7 +134,7 @@ struct OnboardingView: View {
                onPreviewClosed: {
                 // Cancel (nothing imported, nothing re-reading) → back to the choice.
                 if importResultLine == nil, !importFlow.isBusy, step == .move { go(to: .start) }
-            })
+            }, onBudgetsImported: { importedOther($0) })
         }
         .interactiveDismissDisabled()
         .onAppear {
@@ -130,7 +172,7 @@ struct OnboardingView: View {
                         .font(.system(size: heroIconSize))
                         .foregroundStyle(.tint)
                         .accessibilityHidden(true)
-                    Text("Welcome to My Private Tally")
+                    Text("Welcome to Finance Tracker")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text("Track spending, bills and budgets — privately.")
@@ -200,37 +242,25 @@ struct OnboardingView: View {
 
     private var account: some View {
         Form {
-            Section {
-                TextField("Name (e.g. Chase Checking)", text: $accountName)
-                    .textInputAutocapitalization(.words)
-                Picker("Type", selection: $accountType) {
-                    // No Investment here: the first account is where you spend; investments are added
-                    // from Accounts with their current value (PORTFOLIO.md R17).
-                    ForEach(AccountType.uiOrder.filter { $0 != .investment }, id: \.self) { type in
-                        Label(type.uiLabel, systemImage: type.uiSymbolName).tag(type)
-                    }
-                }
-            } header: {
-                Text("Your first account")
-            } footer: {
-                Text("A \"Cash\" account is already set up. Add the account you spend from most.")
-            }
-            Section {
-                AmountField(title: "Opening balance", amount: $openingBalance,
-                            currencyCode: currencyCode, allowsNegative: true)
-            } header: {
-                Text("Opening balance")
-            } footer: {
-                Text(accountType == .creditCard
-                     ? "For a credit card, enter what you owe as a negative number."
-                     : "What's in the account today.")
-            }
+            // The same fields as Add Account (types incl. Investment, Me / Partner / Joint).
+            AccountFormSections(
+                name: $accountName, type: $accountType,
+                kindSelection: Binding(get: { shownKind }, set: { kindRaw = $0 }), institution: $institution,
+                owner: $accountOwner,
+                openingBalance: Binding(get: { opening.shown(for: accountType) }, set: { opening.set($0, for: accountType) }),
+                currentValue: $currentValue, valueDay: $valueDay,
+                partnerName: settingsRows.first?.partnerName, currencyCode: currencyCode, isNew: true,
+                usedInstitutions: Institutions.used(by: accountRecords.toDomain()), suggestedName: suggestedName,
+                nameHint: nameHint,
+                header: "Your first account",
+                footer: "A \"Cash\" account is already set up. Add the account you spend from most."
+            )
             Section {
                 Button("Add Account") {
                     addsAccount = true
                     finish(loadSample: false)
                 }
-                .disabled(trimmedAccountName.isEmpty || isFinishing)
+                .disabled(nameToSave.isEmpty || nameHint != nil || isFinishing)
                 Button("Skip, I'll add later") {
                     addsAccount = false
                     finish(loadSample: false)
@@ -238,6 +268,8 @@ struct OnboardingView: View {
                 .disabled(isFinishing)
             }
         }
+        // A decimal pad has no return key: the same hide bar as Add Account.
+        .keyboardHideBar()
         .navigationTitle("Account")
     }
 
@@ -310,7 +342,7 @@ struct OnboardingView: View {
                 Text("Bring my data")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text("Choose the file you exported from your old app. My Private Tally recognises it, shows what will be "
+                Text("Choose the file you exported from your old app. Finance Tracker recognises it, shows what will be "
                      + "added — accounts, categories, transactions — and adds nothing until you tap Import.")
                     .foregroundStyle(.secondary)
                 Button {
@@ -322,6 +354,17 @@ struct OnboardingView: View {
                 .controlSize(.large)
                 .disabled(importFlow.isBusy)
                 .accessibilityIdentifier("onboarding.chooseFile")
+                Button {
+                    moveResultLines = []
+                    isShowingMoveChecklist = true
+                } label: {
+                    Label("Step by step from Monarch, Mint, YNAB or another app", systemImage: "list.number")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(importFlow.isBusy)
+                .accessibilityIdentifier("onboarding.moveChecklist")
                 VStack(alignment: .leading, spacing: 12) {
                     Text("How to get the file").font(.headline)
                     ForEach(ImportKind.choosable, id: \.self) { kind in
@@ -331,7 +374,24 @@ struct OnboardingView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    Text("You can also open a file in My Private Tally from Mail, Files or AirDrop, and pick several files at once.")
+                    // I4: bank downloads (QFX / OFX, QIF) — recognised by their content, never chosen from a list.
+                    ForEach(ImportKind.bankFileHints, id: \.name) { hint in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hint.name).font(.subheadline.weight(.semibold))
+                            Text(hint.text).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    // BUDIMP1: budgets (YNAB plan, Monarch budget, a sheet) — recognised by their columns.
+                    ForEach(BudgetImport.hints, id: \.name) { hint in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hint.name).font(.subheadline.weight(.semibold))
+                            Text(hint.text).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("onboarding.budgetHint")
+                    }
+                    Text("You can also open a file in Finance Tracker from Mail, Files or AirDrop, and pick several files at once.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -341,6 +401,22 @@ struct OnboardingView: View {
             .padding(24)
         }
         .navigationTitle("Bring my data")
+        .sheet(isPresented: $isShowingMoveChecklist, onDismiss: {
+            // Something came in: the "Your data is in" step with what each import added.
+            if !moveResultLines.isEmpty { importedOther(moveResultLines.joined(separator: "\n")) }
+        }) {
+            NavigationStack {
+                MoveChecklistView(onImported: { moveResultLines.append($0) })
+                    .accountDestinations()
+                    .moveDestinations()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { isShowingMoveChecklist = false }
+                                .accessibilityIdentifier("move.done")
+                        }
+                    }
+            }
+        }
     }
 
     private var imported: some View {
@@ -397,16 +473,24 @@ struct OnboardingView: View {
         let settings = AppSettingsRecord.fetchOrCreate(in: modelContext)
         settings.currencyCode = currencyCode
 
-        if addsAccount, !trimmedAccountName.isEmpty {
+        if addsAccount, !nameToSave.isEmpty, createdAccountId == nil {
+            // Add Account's own save path (an investment gets its first value, PORT-3).
             let existing = (try? modelContext.fetch(FetchDescriptor<AccountRecord>())) ?? []
-            let record = AccountRecord(
-                name: trimmedAccountName,
-                typeRaw: accountType.rawValue,
-                openingBalance: openingBalance ?? 0,
-                sortOrder: (existing.map(\.sortOrder).max() ?? -1) + 1
-            )
-            modelContext.insert(record)
-            settings.lastUsedAccountId = record.id
+            let form = AccountEditing.Form(
+                name: nameToSave, type: accountType, openingBalance: opening.value(for: accountType), isArchived: false,
+                owner: accountOwner, pickedKind: nil, currentValue: currentValue, valueDay: valueDay,
+                institution: namingInstitution, pickedKindRaw: shownKind)
+            do {
+                let record = try AccountEditing.create(form, sortOrder: (existing.map(\.sortOrder).max() ?? -1) + 1,
+                                                       context: modelContext, calendar: DashboardSnapshot.calendar)
+                createdAccountId = record.id
+                // The entry form starts on the account you spend from, never on an investment.
+                if ![.investment, .loan, .property].contains(accountType) { settings.lastUsedAccountId = record.id }
+            } catch {
+                isFinishing = false
+                errorMessage = "Couldn't save your account: \(error.localizedDescription)"
+                return
+            }
         }
 
         do {

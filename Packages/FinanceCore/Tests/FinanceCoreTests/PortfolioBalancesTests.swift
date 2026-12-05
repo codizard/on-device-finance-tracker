@@ -4,8 +4,12 @@ import XCTest
 /// Portfolio P1 — balances with recorded values (docs/requirements/PORTFOLIO.md §4.2 examples 1–9).
 final class PortfolioBalancesTests: XCTestCase {
     private let cal = TestSupport.calendar
-    private let checking = Account(name: "Checking", type: .checking, openingBalance: 1000)
-    private let brokerage = Account(name: "Brokerage", type: .investment, investmentKindRaw: "brokerage")
+    // Fixed `createdAt` (2026-01-01): derived series count an account from its start (ACC-4), so
+    // a default `Date()` would make the report tests depend on today's date.
+    private let checking = Account(name: "Checking", type: .checking, openingBalance: 1000,
+                                   createdAt: TestSupport.date(2026, 1, 1))
+    private let brokerage = Account(name: "Brokerage", type: .investment, createdAt: TestSupport.date(2026, 1, 1),
+                                    investmentKindRaw: "brokerage")
 
     private func value(_ account: Account, _ y: Int, _ m: Int, _ d: Int, _ amount: String,
                        updated: Date? = nil) -> Valuation {
@@ -101,7 +105,7 @@ final class PortfolioBalancesTests: XCTestCase {
         let txs = [transfer("500", 2026, 10, 1, h: 22, from: checking, to: brokerage),
                    transfer("300", 2026, 10, 5, from: checking, to: brokerage),
                    Transaction(date: TestSupport.date(2026, 10, 6), amount: 20, type: .expense, accountId: brokerage.id)]
-        let anchor = ValueHistory.anchor(accountId: brokerage.id, valuations: values, asOf: nil, calendar: cal)!
+        let anchor = ValueHistory.anchor(accountId: brokerage.id, family: .value, valuations: values, asOf: nil, calendar: cal)!
         XCTAssertEqual(ValueHistory.loggedSince(anchor, accountId: brokerage.id, transactions: txs), 280)
     }
 
@@ -157,13 +161,14 @@ final class PortfolioBalancesTests: XCTestCase {
         let txs = [transfer("300", 2026, 9, 6, from: checking, to: brokerage),
                    transfer("300", 2026, 10, 6, from: checking, to: brokerage)]
         let interval = DateInterval(start: TestSupport.date(2026, 7, 1, 0), end: TestSupport.date(2026, 11, 1, 0))
+        let now = TestSupport.date(2026, 11, 1, 0) // every month of the interval has ended
         let series = Reports.accountBalancesOverTime(accounts: [checking, brokerage], transactions: txs, valuations: values,
-                                                     in: interval, calendar: cal)
+                                                     in: interval, now: now, calendar: cal)
         // Jul: before any value → ordinary formula (0). Aug 31 value. Sep: + Sep 6. Oct: Oct 1 value + Oct 6.
         XCTAssertEqual(series[1].points.map(\.balance), [0, 48000, 48300, 50300])
         XCTAssertEqual(series[0].points.map(\.balance), [1000, 1000, 700, 400])
         let net = Reports.netWorthOverTime(accounts: [checking, brokerage], transactions: txs, valuations: values,
-                                           in: interval, calendar: cal)
+                                           in: interval, now: now, calendar: cal)
         XCTAssertEqual(net.map(\.balance), [1000, 49000, 49000, 50700])
         // Each point equals Balances at the month's last instant.
         for (i, p) in series[1].points.enumerated() {

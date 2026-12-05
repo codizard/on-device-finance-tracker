@@ -26,7 +26,9 @@ public struct SampleDataSet: Sendable {
 /// months before it). Same inputs + seed -> identical output, including every UUID; nothing reads
 /// the system clock or system randomness.
 ///
-/// - Accounts: Checking (opening 2400), Savings (8000), Credit Card (0), Cash (60).
+/// - Accounts: Checking (opening 2400), Savings (8000), Credit Card (0), Cash (60); Brokerage and 401(k)
+///   with month-end values; (A3) Rocket Mortgage (a loan with a statement update every month) and Home
+///   (a property with two estimates).
 /// - Biweekly salary (Fridays), monthly mortgage/HOA/utilities/phone/internet, Netflix, Spotify, gym,
 ///   groceries, restaurants, coffee, gas, occasional shopping/entertainment/healthcare, one trip,
 ///   monthly card payoff (checking -> card, pays the full balance), savings transfer and ATM cash.
@@ -247,9 +249,41 @@ private struct Generator {
 
         let budgets = makeBudgets(month: thisMonth)
         let investing = addInvestments(start: start, today: today, checkingId: checking.id)
+        let debtAndHome = addMortgageAndHome(start: start, today: today)
         return SampleDataSet(accounts: accounts, transactions: transactions,
                              recurringRules: [salaryRule, mortgageRule, investing.rule], budgets: budgets,
-                             valuations: investing.valuations, holdings: investing.holdings)
+                             valuations: investing.valuations + debtAndHome, holdings: investing.holdings)
+    }
+
+    /// A3 (ACC-26, §5.4): the mortgage the monthly "Mortgage" expense pays (D-2: the payment stays an
+    /// expense from checking) and the home, each with balance updates — the mortgage's from its
+    /// statement on the 1st of every month (what is owed, stored negative), the home's estimate twice.
+    /// Their own PRNG, appended last: no earlier id or amount changes.
+    mutating func addMortgageAndHome(start: Date, today: Date) -> [Valuation] {
+        var r = SplitMix64(seed: rng.next() ^ 0x40A3_D3B7_0000_0001)
+        let mortgage = Account(id: r.uuid(), name: "Rocket Mortgage", type: .loan, sortOrder: 6, createdAt: start,
+                               investmentKindRaw: LoanKind.mortgage.rawValue, institution: "Rocket Mortgage")
+        let home = Account(id: r.uuid(), name: "Home", type: .property, sortOrder: 7, createdAt: start,
+                           investmentKindRaw: PropertyKind.home.rawValue)
+        accounts += [mortgage, home]
+        var valuations: [Valuation] = []
+        var owed: Decimal = 312_400
+        var day = start
+        while day <= today {
+            let date = stamp(day)
+            valuations.append(Valuation(id: r.uuid(), accountId: mortgage.id, date: date, value: -owed,
+                                        sourceRaw: Valuation.balanceSource, createdAt: date, updatedAt: date))
+            owed -= 710
+            guard let next = calendar.date(byAdding: .month, value: 1, to: day) else { break }
+            day = next
+        }
+        let homeDays = [start, calendar.date(byAdding: .month, value: 3, to: start)!].filter { $0 <= today }
+        for (i, d) in homeDays.enumerated() {
+            let date = stamp(d)
+            valuations.append(Valuation(id: r.uuid(), accountId: home.id, date: date, value: i == 0 ? 485_000 : 492_500,
+                                        sourceRaw: Valuation.balanceSource, createdAt: date, updatedAt: date))
+        }
+        return valuations
     }
 
     /// Two investment accounts with month-end values. Uses its own PRNG so adding them changed no

@@ -19,7 +19,8 @@ enum DefaultDataSeeder {
         }
     }
 
-    /// Spec §5 list. "Income" is an addition so income transactions have somewhere to go.
+    /// Spec §5 list. "Income" is an addition so income transactions have somewhere to go; "Other" >
+    /// "Childcare" was added in F1 (user feedback: day care had nowhere to go).
     static let defaultCategories: [SeedCategory] = [
         SeedCategory("Housing", "house.fill", "#5856D6", children: [
             SeedCategory("Mortgage", "building.columns.fill", "#5856D6"),
@@ -41,6 +42,11 @@ enum DefaultDataSeeder {
         SeedCategory("Healthcare", "cross.case.fill", "#FF3B30"),
         SeedCategory("Travel", "airplane", "#30B0C7"),
         SeedCategory("Subscriptions", "repeat", "#FF2D55"),
+        // F1 (2026-10-23): a home for spending that fits nowhere else; Childcare covers daycare and
+        // a nanny. New installs only: an existing store is never changed on launch (GR-1).
+        SeedCategory("Other", "square.grid.2x2.fill", "#A2845E", children: [
+            SeedCategory("Childcare", "figure.and.child.holdinghands", "#A2845E"),
+        ]),
         SeedCategory("Income", "banknote.fill", "#32ADE6", children: [
             SeedCategory("Salary", "briefcase.fill", "#32ADE6"),
             SeedCategory("Other Income", "plus.circle.fill", "#32ADE6"),

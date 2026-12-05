@@ -1,12 +1,20 @@
 # Approved stored schema (Guardrail GR-2). Changing it needs the Guardrails PM: see SchemaTripwireTests.
-# storeGeneration: 5
-# ^ Must equal PersistenceController.storeGeneration (GR-13). Bump BOTH with every change below (P2a = 5).
+# storeGeneration: 8
+# ^ Must equal PersistenceController.storeGeneration (GR-13). Bump BOTH with every change below (P2a = 5, A2 = 6, A3 = 7, A4 = 8).
 # 0.3 adds AccountRecord.ownerRaw (default "me") and AppSettingsRecord.partnerName (default "").
 # Portfolio P1 (0.4) adds AccountRecord.investmentKindRaw (default "") and the ValuationRecord entity.
 # Portfolio P2a adds AccountRecord.positionsImportKey (default "") and the HoldingRecord entity (13 properties).
+# Accounts & net worth A2 (generation 6): no property change; ValuationRecord.sourceRaw gains "balance"
+# (balance updates; every source starting with "balance" is the balance family) and may be negative for
+# that family. From A2 the "Enum" lines list the raw values of every stored enum and source set (ACC-GR-9).
+# Accounts & net worth A3 (generation 7) adds AccountRecord.institution (default "") and appends the
+# AccountType raw values loan and property; investmentKindRaw may now hold a LoanKind / PropertyKind.
+# Accounts & net worth A4 (generation 8): no property change; ValuationRecord.sourceRaw gains
+# "balanceScreenshot" (balance family) and "valueScreenshot" (value family): a number read from a screenshot.
 # Format: Entity.property: Type [optional] [unique] | options=[…] default=… (Date()/UUID() defaults = dynamic).
 AccountRecord.createdAt: Date | options=[] default=dynamic
 AccountRecord.id: UUID | options=[] default=dynamic
+AccountRecord.institution: String | options=[] default=
 AccountRecord.investmentKindRaw: String | options=[] default=
 AccountRecord.isArchived: Bool | options=[] default=false
 AccountRecord.isSample: Bool | options=[] default=false
@@ -36,6 +44,16 @@ CategoryRecord.name: String | options=[] default=
 CategoryRecord.parentId: Optional<UUID> optional | options=[] default=none
 CategoryRecord.sortOrder: Int | options=[] default=0
 CategoryRecord.symbolName: String | options=[] default=tag
+Enum AccountOwner: me,partner,joint
+Enum AccountType: checking,savings,creditCard,cash,investment,other,loan,property
+Enum FrequencyUnit: day,week,month
+Enum HoldingKind: security,cash,pending
+Enum InvestmentKind: brokerage,retirement401k,ira,rothIRA,hsa,plan529,crypto,other
+Enum LoanKind: mortgage,auto,student,heloc,personal,other
+Enum PropertyKind: home,vehicle,other
+Enum RecurrenceMode: autoCreate,remind
+Enum TransactionType: expense,income,transfer
+Enum ValuationSource: manual,positionsFile,valuesFile,balance,balanceScreenshot,valueScreenshot
 HoldingRecord.accountId: UUID | options=[] default=dynamic
 HoldingRecord.costBasisText: String | options=[] default=
 HoldingRecord.createdAt: Date | options=[] default=dynamic

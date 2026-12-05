@@ -19,7 +19,8 @@ import FinanceCore
 final class AccountRecord {
     var id: UUID = UUID()
     var name: String = ""
-    /// Raw value of `FinanceCore.AccountType`.
+    /// Raw value of `FinanceCore.AccountType`, kept VERBATIM (ACC-GR-10): an unknown one (a newer
+    /// build's type) reads as Other and is written only when the user changes the type.
     var typeRaw: String = "checking"
     /// May be negative (e.g. a credit card that starts with an amount owed).
     var openingBalance: Decimal = 0
@@ -37,6 +38,9 @@ final class AccountRecord {
     /// "" = never mapped. Lets the next positions import pre-select this account. Never a full
     /// account number (P2-GR-16).
     var positionsImportKey: String = ""
+    /// The bank, card issuer or brokerage that holds it (Accounts & net worth A3, ACC-19), free text,
+    /// "" = none. Older stores migrate to "" (never filled silently, §5.1). Kept verbatim.
+    var institution: String = ""
 
     init(
         id: UUID = UUID(),
@@ -48,11 +52,13 @@ final class AccountRecord {
         createdAt: Date = Date(),
         ownerRaw: String = "me",
         investmentKindRaw: String = "",
-        positionsImportKey: String = ""
+        positionsImportKey: String = "",
+        institution: String = ""
     ) {
         self.id = id
         self.name = name
         self.typeRaw = typeRaw
+        self.institution = institution
         self.openingBalance = openingBalance
         self.isArchived = isArchived
         self.sortOrder = sortOrder

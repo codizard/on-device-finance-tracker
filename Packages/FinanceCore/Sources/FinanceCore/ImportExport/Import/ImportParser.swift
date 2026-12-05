@@ -34,6 +34,16 @@ public struct ImportedRow: Hashable, Sendable {
     public var marker: TransferMarker?
     /// An owner / card-member value when the file has such a column (IMP-8), else "".
     public var owner: String
+    /// The file's Status says the row hasn't posted yet (IMP-14): never added, counted.
+    public var pending: Bool = false
+    /// The file's running balance after this row (IMP-10a starting balance, IMP-11 balance check).
+    public var balanceAfter: Decimal? = nil
+    /// The user had excluded it in the old app (Copilot `excluded`, Rocket Money "Ignored From", I3):
+    /// left out and counted, unless "Add anyway" (then flagged for review).
+    public var excluded: Bool = false
+    /// Added but flagged for review, with the reason the preview lists (Guardrails B2: the same bank id
+    /// with other details; QIF parts that don't add up to the total). nil = no reason of its own.
+    public var reviewReason: String? = nil
 
     /// Income +, expense −; a transfer row counts from its own account's side (−).
     public var signedAmount: Decimal { type == .income ? amount : -amount }
@@ -82,6 +92,11 @@ public struct ImportParseResult: Hashable, Sendable {
     public var errors: [ImportRowError]
     /// Required columns the header lacks (then `rows` is empty): "date", "amount", …
     public var missingColumns: [String]
+    /// YNAB "Starting Balance" rows (I3): starting balances of the accounts the import creates (IMP-38 rules).
+    public var balances: [ImportBalanceRow] = []
+    /// I3: the date column reads both ways and was read with the format's prefill (or the user's
+    /// answer): this example is asked in the preview ("Is 03/04/2024 March 4 or 3 April?").
+    public var dateQuestion: String? = nil
 
     /// "This file needs the columns date and amount for the Monarch format."
     public func missingColumnsMessage(_ format: ImportFormat) -> String? {
@@ -96,8 +111,19 @@ public struct ImportParseResult: Hashable, Sendable {
 /// IMP-12, -13, -16, -17, -20 for I1a's formats. Pure; never throws; every row either reads or has
 /// a reason. Amounts are `Decimal` from the text (IMP-GR-11), never `Double`.
 public enum ImportParser {
+    /// `singleAccountName`: where a single-account preset's rows go (I3; the "Which account?" answer).
     public static func parse(_ table: ImportTable, format: ImportFormat, calendar: Calendar, now: Date,
-                             file: Int = 0) -> ImportParseResult {
+                             file: Int = 0, singleAccountName: String = "") -> ImportParseResult {
+        // I4: a bank download's statements (each its default account name; the app passes its answers
+        // through `BankFileParser.parse`).
+        if let bank = table.bankFile {
+            guard format.isBankFile, format.base == bank.format else { return ImportParseResult(rows: [], errors: [], missingColumns: []) }
+            return BankFileParser.parse(bank, format: format, calendar: calendar, now: now, file: file)
+        }
+        if format.preset != nil {
+            return ImportPresets.parse(table, format: format, singleAccountName: singleAccountName, calendar: calendar,
+                                       now: now, file: file)
+        }
         guard let header = table.rows.first else { return ImportParseResult(rows: [], errors: [], missingColumns: []) }
         let columns = Columns(header.fields)
         let required: [(key: String, label: String)]
@@ -209,6 +235,86 @@ public enum ImportParser {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : raw
     }
 
+    // MARK: - Mapped layouts (IMP-33, I2)
+
+    /// A file read with the user's column mapping (`ImportLayout`, kind `.transactions`). Without an
+    /// Account column every row goes to `singleAccountName` (the "Which account?" answer decides where).
+    /// Dates in the layout's order, amounts with its decimal mark and sign; Status "pending" rows are
+    /// read and marked (left out by the plan, IMP-14). Pure; never throws.
+    public static func parse(_ table: ImportTable, layout: ImportLayout, singleAccountName: String, calendar: Calendar,
+                             now: Date, file: Int = 0) -> ImportParseResult {
+        var missing: [String] = []
+        if layout.column(.date) == nil { missing.append("Date") }
+        if layout.column(.amount) == nil && layout.column(.moneyOut) == nil && layout.column(.moneyIn) == nil {
+            missing.append("Amount")
+        }
+        if layout.column(.description) == nil { missing.append("Description") }
+        if layout.column(.amount) != nil && layout.purchases == nil { missing.append("the sign of purchases") }
+        if !missing.isEmpty { return ImportParseResult(rows: [], errors: [], missingColumns: missing) }
+        let today = calendar.startOfDay(for: now)
+        let order = layout.dateOrder ?? .monthFirst
+        var rows: [ImportedRow] = []
+        var errors: [ImportRowError] = []
+        for record in table.rows.dropFirst() {
+            func cell(_ field: ImportField) -> String {
+                guard let i = layout.column(field), record.fields.indices.contains(i) else { return "" }
+                return record.fields[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            func fail(_ reason: String) { errors.append(ImportRowError(line: record.line, file: file, reason: reason)) }
+            let dateText = cell(.date)
+            guard !dateText.isEmpty else { fail("no date"); continue }
+            guard let date = day(dateText, calendar: calendar, now: now, order: order, monthDay: layout.monthDay) else {
+                fail("the date '\(dateText)' isn't a date"); continue
+            }
+            guard calendar.startOfDay(for: date) <= today else { fail("the date \(dateText) is in the future"); continue }
+
+            var type: TransactionType
+            var amountValue: Decimal
+            if layout.column(.amount) != nil {
+                let text = cell(.amount)
+                guard !text.isEmpty else { fail("no amount"); continue }
+                guard let parsed = ImportNumbers.amount(text, mark: layout.decimalMark) else {
+                    fail("the amount '\(text)' isn't a number"); continue
+                }
+                guard parsed != 0 else { fail("the amount is 0"); continue }
+                let purchase = layout.purchases == .negative ? parsed < 0 : parsed > 0
+                type = purchase ? .expense : .income
+                amountValue = abs(parsed)
+            } else {
+                let outText = cell(.moneyOut), inText = cell(.moneyIn)
+                let out = outText.isEmpty ? nil : ImportNumbers.amount(outText, mark: layout.decimalMark)
+                let inn = inText.isEmpty ? nil : ImportNumbers.amount(inText, mark: layout.decimalMark)
+                if !outText.isEmpty && out == nil { fail("the amount '\(outText)' isn't a number"); continue }
+                if !inText.isEmpty && inn == nil { fail("the amount '\(inText)' isn't a number"); continue }
+                let outValue = abs(out ?? 0), inValue = abs(inn ?? 0)
+                if outValue != 0 && inValue != 0 { fail("it has both money out and money in"); continue }
+                if outValue == 0 && inValue == 0 {
+                    fail(outText.isEmpty && inText.isEmpty ? "no amount" : "the amount is 0"); continue
+                }
+                type = outValue != 0 ? .expense : .income
+                amountValue = outValue != 0 ? outValue : inValue
+            }
+            var accountName = singleAccountName
+            if layout.column(.account) != nil {
+                accountName = MerchantSuggester.collapse(cell(.account))
+                guard !accountName.isEmpty else { fail("no account"); continue }
+            }
+            let statusKey = ImportTable.key(cell(.status))
+            let balanceText = cell(.balance)
+            let notesRaw: String = {
+                guard let i = layout.column(.notes), record.fields.indices.contains(i) else { return "" }
+                return record.fields[i]
+            }()
+            rows.append(ImportedRow(line: record.line, file: file, date: date, amount: amountValue, type: type,
+                                    description: MerchantSuggester.collapse(cell(.description)),
+                                    categoryPath: cell(.category), accountName: accountName, toAccountName: "",
+                                    notes: note(notesRaw), tags: TransactionCSV.splitTags(cell(.tags), separators: ",;"),
+                                    marker: nil, owner: "", pending: statusKey.hasPrefix("pending"),
+                                    balanceAfter: balanceText.isEmpty ? nil : ImportNumbers.amount(balanceText, mark: layout.decimalMark)))
+        }
+        return ImportParseResult(rows: rows, errors: errors, missingColumns: [])
+    }
+
     // MARK: - Balances (IMP-38)
 
     /// A Monarch balances file (`Date, Balance, Account`) read for the starting balances of accounts a
@@ -256,6 +362,8 @@ public enum ImportParser {
             guard let first = groups.first, (1...3).contains(first.count), groups.dropFirst().allSatisfy({ $0.count == 3 }) else {
                 return nil
             }
+            // "1.234,56" (a decimal comma) read with the point mark is no number — never 1.23456.
+            if let dot = digits.firstIndex(of: "."), digits[dot...].contains(",") { return nil }
         }
         return TextParsing.decimal(s)
     }
@@ -263,29 +371,76 @@ public enum ImportParser {
     // MARK: - Dates (IMP-13)
 
     /// `yyyy-MM-dd`, `yyyy/MM/dd`, `M/d/yyyy`, `M/d/yy` (two-digit years: ≤ now's year % 100 →
-    /// 20xx, else 19xx), `d-MMM-yyyy`; at local noon. Month-first only in I1a (day-first is I2).
-    public static func day(_ raw: String, calendar: Calendar, now: Date) -> Date? {
+    /// 20xx, else 19xx), `d-MMM-yyyy`, `d-MMM-yy`, `d MMM yyyy`, `MMM d, yyyy` (month names in
+    /// English, short or long); at local noon. `order` nil = the known formats' rule: `/` dates month
+    /// first only. With an order (a mapped layout or a values sheet, I2, decided over the whole column
+    /// by `ImportDates.decide`): `/`, `.` and `-` numeric dates in that order.
+    public static func day(_ raw: String, calendar: Calendar, now: Date, order: ImportDateOrder? = nil,
+                           monthDay: ImportMonthDay? = nil) -> Date? {
         let s = raw.trimmingCharacters(in: .whitespaces)
+        if let d = excelSerialDay(s, calendar: calendar) { return d }
+        // A month-only date only with the user's answer (first or last day) — never a guess.
+        if let monthDay, let ym = ImportDates.monthOnly(s) { return ImportDates.day(year: ym.year, month: ym.month, monthDay, calendar: calendar, now: now) }
+        if let d = monthNameDay(s, calendar: calendar, now: now) { return d }
         // A time after the date ("2026-10-03 00:00:00", "10/03/2026 12:00 AM") is ignored.
         let datePart = s.split(separator: " ", maxSplits: 1).first.map(String.init) ?? s
         if let d = TextParsing.isoDay(datePart, calendar: calendar) { return d }
-        let slash = datePart.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        if slash.count == 3 {
-            if slash[0].count == 4, let y = Int(slash[0]), let m = Int(slash[1]), let d = Int(slash[2]),
-               slash[1].count <= 2, slash[2].count <= 2 {
-                return TextParsing.date(year: y, month: m, day: d, calendar: calendar)
-            }
-            guard (1...2).contains(slash[0].count), (1...2).contains(slash[1].count),
-                  let m = Int(slash[0]), let d = Int(slash[1]), var y = Int(slash[2]) else { return nil }
-            if slash[2].count == 2 {
+        func year(_ text: String) -> Int? {
+            guard var y = Int(text) else { return nil }
+            if text.count == 2 {
                 let currentYear = calendar.component(.year, from: now)
                 y += y <= currentYear % 100 ? (currentYear / 100) * 100 : (currentYear / 100 - 1) * 100
-            } else if slash[2].count != 4 { return nil }
+            } else if text.count != 4 { return nil }
+            return y
+        }
+        let slash = datePart.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if slash.count == 3, slash[0].count == 4, let y = Int(slash[0]), let m = Int(slash[1]), let d = Int(slash[2]),
+           (1...2).contains(slash[1].count), (1...2).contains(slash[2].count) {
             return TextParsing.date(year: y, month: m, day: d, calendar: calendar)
         }
-        let dash = datePart.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
-        if dash.count == 3, (1...2).contains(dash[0].count), let d = Int(dash[0]),
-           let m = PositionsCSV.monthNumber(dash[1]), dash[2].count == 4, let y = Int(dash[2]) {
+        if let order {
+            guard let p = ImportDates.numericParts(datePart), let y = year(p.year) else { return nil }
+            let (m, d) = order == .monthFirst ? (p.a, p.b) : (p.b, p.a)
+            return TextParsing.date(year: y, month: m, day: d, calendar: calendar)
+        }
+        if slash.count == 3 {
+            guard (1...2).contains(slash[0].count), (1...2).contains(slash[1].count),
+                  let m = Int(slash[0]), let d = Int(slash[1]), let y = year(slash[2]) else { return nil }
+            return TextParsing.date(year: y, month: m, day: d, calendar: calendar)
+        }
+        return nil
+    }
+
+    /// IMP-13 (I3): an Excel serial day number left as a number (a date cell not formatted as a date,
+    /// or an `.xlsx` read as text): `45931` = 2025-10-01 (1900 date system). Only whole or fractional
+    /// numbers from 18264 (1950-01-01) to 73050 (2099-12-31) — a small number is never a date.
+    static func excelSerialDay(_ s: String, calendar: Calendar) -> Date? {
+        guard (5...16).contains(s.count), s.first?.isNumber == true else { return nil }
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count <= 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              parts[0].count == 5, let serial = Int(parts[0]), (18_264...73_050).contains(serial) else { return nil }
+        let ymd = ExcelDates.civil(serial: serial, date1904: false)
+        return ymd.flatMap { TextParsing.date(year: $0.year, month: $0.month, day: $0.day, calendar: calendar) }
+    }
+
+    /// `d-MMM-yyyy`, `d-MMM-yy` (Excel's "31-Jan-26"), `d MMM yyyy`, `MMM d, yyyy`, `MMMM d yyyy`.
+    static func monthNameDay(_ s: String, calendar: Calendar, now: Date) -> Date? {
+        let parts = s.replacingOccurrences(of: ",", with: " ").split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
+        guard parts.count == 3 else { return nil }
+        func year(_ text: String) -> Int? {
+            guard text.allSatisfy(\.isNumber), var y = Int(text) else { return nil }
+            if text.count == 2 {
+                let currentYear = calendar.component(.year, from: now)
+                y += y <= currentYear % 100 ? (currentYear / 100) * 100 : (currentYear / 100 - 1) * 100
+            } else if text.count != 4 { return nil }
+            return y
+        }
+        let month = parts[0].trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if let m = PositionsCSV.monthNumber(month), parts[1].count <= 2, let d = Int(parts[1]), let y = year(parts[2]) {
+            return TextParsing.date(year: y, month: m, day: d, calendar: calendar)
+        }
+        let month2 = parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if (1...2).contains(parts[0].count), let d = Int(parts[0]), let m = PositionsCSV.monthNumber(month2), let y = year(parts[2]) {
             return TextParsing.date(year: y, month: m, day: d, calendar: calendar)
         }
         return nil

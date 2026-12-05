@@ -7,7 +7,9 @@ import FinanceCore
 ///
 /// File names are `<uuid>.jpg` and are what `ReceiptAttachment.fileName` /
 /// `TransactionRecord.receiptFileName` store (relative to `directoryURL`).
-/// Backups are manual (export), so the directory is NOT excluded from anything.
+/// Backups (manual export and the automatic daily backup, `AutoBackupService`, which streams these
+/// files straight into the folder the user chose — never a copy in the sandbox) read from here; the
+/// directory is NOT excluded from anything.
 ///
 /// Thread-safe: no shared mutable state; `save` can run off the main thread.
 enum ReceiptStore {

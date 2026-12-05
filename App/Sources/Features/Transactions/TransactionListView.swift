@@ -4,6 +4,8 @@ import FinanceCore
 
 /// The single transaction list (Monarch-style): grouped by day, newest first.
 /// Shown inside a NavigationStack owned by RootView (or pushed from the Dashboard) — no own stack.
+/// `@MainActor`: its body applies `BulkActions` (BULK1), a main-actor modifier.
+@MainActor
 struct TransactionListView: View {
     @Environment(\.modelContext) private var modelContext
 
@@ -24,6 +26,9 @@ struct TransactionListView: View {
 
     @State private var isPresentingEntry = false
     @State private var pendingDelete: TransactionRecord?
+    /// BULK1 Select mode: rows toggle a selection; the bottom bar changes them all at once.
+    @State private var isSelecting = false
+    @State private var selection: Set<UUID> = []
 
     /// All | Needs review; combined (AND) with the search text.
     enum ReviewFilter: String, CaseIterable, Identifiable {
@@ -53,6 +58,8 @@ struct TransactionListView: View {
     struct VisibleSections {
         let count: Int
         let sections: [DaySection]
+        /// SORT1: uncategorized transactions in view (person filter only), for "Sort N without a category…".
+        let uncategorized: Int
     }
 
     private var isSearching: Bool {
@@ -114,9 +121,9 @@ struct TransactionListView: View {
         let accountById = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let key = SectionsKey(
             transactions: DataSignature.transactions(transactions),
-            // Search matches category and account names, and the person filter reads account owners;
-            // otherwise they are not read.
-            categories: isSearching ? DataSignature.categories(categories) : 0,
+            // Search matches category names and SORT1's count reads which categories exist; the person
+            // filter reads account owners (otherwise accounts are not read).
+            categories: DataSignature.categories(categories),
             accounts: isSearching || activeFilter != .everyone ? DataSignature.accounts(accounts) : 0,
             searchText: searchText,
             reviewFilter: reviewFilter,
@@ -124,8 +131,12 @@ struct TransactionListView: View {
         )
         let visible = sectionsCache.value(for: key) {
             let records = visibleTransactions
-            return VisibleSections(count: records.count, sections: Self.daySections(records))
+            let inView = transactions.inView(accounts.ids(for: activeFilter))
+            return VisibleSections(count: records.count, sections: Self.daySections(records),
+                                   uncategorized: UncategorizedGroups.count(inView.toDomain(), categories: categories.toDomain()))
         }
+        let shown = visible.sections.flatMap(\.items)
+        let selectedCount = shown.filter { selection.contains($0.id) }.count
 
         List {
             if !transactions.isEmpty {
@@ -138,50 +149,102 @@ struct TransactionListView: View {
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
+                    // SORT1: next to the filter, while there is something to sort.
+                    if visible.uncategorized > 0 && !isSelecting && !isSearching {
+                        NavigationLink {
+                            SortUncategorizedView()
+                        } label: {
+                            Label("Sort \(visible.uncategorized.formatted()) without a category…", systemImage: "tray.full")
+                                .font(.subheadline)
+                        }
+                        .accessibilityIdentifier("transactions.sortUncategorized")
+                    }
                 }
             }
             if isSearching && visible.count > 0 {
                 Section {
-                    Text("\(visible.count) \(visible.count == 1 ? "result" : "results")")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    // BULK1 "Select on search results": while the search field is active iOS hides the
+                    // navigation bar and its toolbar ("Select", "Select All N", "Done"), so the results
+                    // row carries them. Own ids: the toolbar's are absent while searching, but never
+                    // two elements with one id.
+                    HStack(spacing: 16) {
+                        Text("\(visible.count) \(visible.count == 1 ? "result" : "results")")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        if isSelecting {
+                            if selectedCount == shown.count {
+                                Button("Deselect All") { selection = [] }
+                                    .accessibilityIdentifier("search.selectAll")
+                            } else {
+                                Button("Select All \(shown.count)") { selection = Set(shown.map(\.id)) }
+                                    .accessibilityIdentifier("search.selectAll")
+                            }
+                            Button("Done") {
+                                isSelecting = false
+                                selection = []
+                            }
+                            .fontWeight(.semibold)
+                            .accessibilityIdentifier("search.done")
+                        } else {
+                            Button("Select") { isSelecting = true }
+                                .accessibilityIdentifier("search.select")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.subheadline)
                 }
             }
             ForEach(visible.sections) { section in
                 Section(Self.dayTitle(section.day)) {
                     ForEach(section.items) { record in
-                        NavigationLink {
-                            TransactionDetailView(record: record)
-                        } label: {
-                            TransactionRow(
-                                transaction: record,
-                                category: record.categoryId.flatMap { categoryById[$0] },
-                                account: accountById[record.accountId],
-                                toAccount: record.toAccountId.flatMap { accountById[$0] },
-                                currencyCode: currencyCode
-                            )
-                        }
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            Button {
-                                toggleReview(record)
+                        if isSelecting {
+                            BulkSelectableRow(
+                                isSelected: selection.contains(record.id),
+                                row: TransactionRow(
+                                    transaction: record,
+                                    category: record.categoryId.flatMap { categoryById[$0] },
+                                    account: accountById[record.accountId],
+                                    toAccount: record.toAccountId.flatMap { accountById[$0] },
+                                    currencyCode: currencyCode
+                                )
+                            ) {
+                                if selection.contains(record.id) { selection.remove(record.id) } else { selection.insert(record.id) }
+                            }
+                        } else {
+                            NavigationLink {
+                                TransactionDetailView(record: record)
                             } label: {
-                                if record.needsReview {
-                                    Label("Reviewed", systemImage: "checkmark.circle")
-                                } else {
-                                    Label("Needs Review", systemImage: "circle.fill")
+                                TransactionRow(
+                                    transaction: record,
+                                    category: record.categoryId.flatMap { categoryById[$0] },
+                                    account: accountById[record.accountId],
+                                    toAccount: record.toAccountId.flatMap { accountById[$0] },
+                                    currencyCode: currencyCode
+                                )
+                            }
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    toggleReview(record)
+                                } label: {
+                                    if record.needsReview {
+                                        Label("Reviewed", systemImage: "checkmark.circle")
+                                    } else {
+                                        Label("Needs Review", systemImage: "circle.fill")
+                                    }
                                 }
+                                .tint(Theme.infoFill)
                             }
-                            .tint(Theme.infoFill)
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            // Not role: .destructive — that animates the row away before the user
-                            // confirms. Deletion happens only after the confirmation dialog.
-                            Button {
-                                pendingDelete = record
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                // Not role: .destructive — that animates the row away before the user
+                                // confirms. Deletion happens only after the confirmation dialog.
+                                Button {
+                                    pendingDelete = record
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                                .tint(Theme.negativeFill)
                             }
-                            .tint(Theme.negativeFill)
                         }
                     }
                 }
@@ -216,22 +279,51 @@ struct TransactionListView: View {
                 )
             }
         }
-        .navigationTitle("Transactions")
+        .navigationTitle(isSelecting ? (selectedCount == 0 ? "Select" : "\(selectedCount) Selected") : "Transactions")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    isShowingSearchHelp = true
-                } label: {
-                    Label("Search Tips", systemImage: "questionmark.circle")
+            if isSelecting {
+                ToolbarItem(placement: .topBarLeading) {
+                    if selectedCount == shown.count && !shown.isEmpty {
+                        Button("Deselect All") { selection = [] }
+                            .accessibilityIdentifier("bulk.selectAll")
+                    } else {
+                        // "Select all N shown": exactly the rows the search and filters show now.
+                        Button("Select All \(shown.count)") { selection = Set(shown.map(\.id)) }
+                            .accessibilityIdentifier("bulk.selectAll")
+                            .disabled(shown.isEmpty)
+                    }
                 }
-            }
-            // No "+" here: the Add tab is the one way to add (the empty state keeps its button).
-            if accounts.isHousehold {
-                ToolbarItem(placement: .primaryAction) {
-                    PersonFilterMenu(filter: $personFilter, partnerName: settingsRows.first?.partnerName)
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        isSelecting = false
+                        selection = []
+                    }
+                    .accessibilityIdentifier("bulk.done")
+                }
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        isShowingSearchHelp = true
+                    } label: {
+                        Label("Search Tips", systemImage: "questionmark.circle")
+                    }
+                }
+                if !transactions.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Select") { isSelecting = true }
+                            .accessibilityIdentifier("transactions.select")
+                    }
+                }
+                // No "+" here: the Add tab is the one way to add (the empty state keeps its button).
+                if accounts.isHousehold {
+                    ToolbarItem(placement: .primaryAction) {
+                        PersonFilterMenu(filter: $personFilter, partnerName: settingsRows.first?.partnerName)
+                    }
                 }
             }
         }
+        .bulkActions(isSelecting: $isSelecting, selection: $selection, shown: shown,
+                     categories: categories, accounts: accounts, currencyCode: currencyCode)
         .sheet(isPresented: $isPresentingEntry) {
             TransactionEntryView()
         }

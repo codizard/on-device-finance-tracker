@@ -1,0 +1,47 @@
+!Option:AutoSwitch
+!Account
+NChecking
+TBank
+^
+NVisa
+TCCard
+^
+!Clear:AutoSwitch
+!Type:Cat
+NGroceries
+E
+^
+NSalary
+I
+^
+!Account
+NChecking
+TBank
+DMain checking
+^
+!Type:Bank
+D9/1'25
+T2,500.00
+PACME CORP PAYROLL
+LSalary
+^
+D9/26'25
+T-500.00
+PPayment to Visa
+L[Visa]
+^
+!Account
+NVisa
+TCCard
+^
+!Type:CCard
+D9/3'25
+T-54.20
+PSAFEWAY #1234
+LGroceries
+^
+D9/26'25
+T500.00
+PPayment from checking
+L[Checking]
+^

@@ -104,6 +104,7 @@ enum DataSignature {
             hasher.combine(record.quantityText)
             hasher.combine(record.priceText)
             hasher.combine(record.value)
+            hasher.combine(record.costBasisText)   // P3 gains read it
             hasher.combine(record.kindRaw)
             hasher.combine(record.sortOrder)
         }

@@ -46,6 +46,13 @@ struct RootView: View {
     @State private var openInResult: ImportService.ApplyResult?
     @State private var openInMessage: String?
     @State private var isConfirmingOpenInUndo = false
+    /// SORT1: the "Open in…" import's rows without a category, sorted in a sheet.
+    @State private var sortingImport: SortRequest?
+
+    struct SortRequest: Identifiable {
+        let id = UUID()
+        let ids: Set<UUID>
+    }
 
     var body: some View {
         // The Add tab never becomes the selection: choosing it presents the entry sheet and the
@@ -58,7 +65,11 @@ struct RootView: View {
                 selection = newValue
             }
         })) {
-            NavigationStack(path: $dashboardPath) { DashboardView().id(rootIdentity) }
+            NavigationStack(path: $dashboardPath) {
+                DashboardView().id(rootIdentity)
+                    // WIDGET1: the To review widget's `financetracker://review` link.
+                    .navigationDestination(for: WidgetLink.self) { _ in ReviewQueueView() }
+            }
                 .tabItem { Label("Dashboard", systemImage: "chart.pie.fill") }
                 .tag(RootTab.dashboard)
 
@@ -91,7 +102,15 @@ struct RootView: View {
             budgetsPath = NavigationPath()
             dataGeneration += 1
         }
-        .onOpenURL { url in incoming.receive(url) }
+        // A widget's own link (`financetracker://…`, WIDGET1) navigates; every other URL is a file from
+        // "Open in…" and goes to the import flow exactly as before.
+        .onOpenURL { url in
+            if let link = WidgetLink.parse(url) { openWidgetLink(link) } else { incoming.receive(url) }
+        }
+        // NOTIFY1: a tapped reminder (bill → Recurring "Due now", budget → Budgets, review → To review).
+        .onReceive(NotificationCenter.default.publisher(for: .reminderLinkOpened)) { _ in
+            if let link = ReminderService.shared.takePendingLink() { openWidgetLink(link) }
+        }
         .onChange(of: incoming.ready) { _, batch in
             guard let batch, batch.destination == .root else { return }
             incoming.ready = nil
@@ -106,6 +125,17 @@ struct RootView: View {
                                  argument: result.resultLine + (result.recurringLine.map { " " + $0 } ?? ""))
         }, onPositionsImported: { showOpenInMessage($0) }, onValuesImported: { showOpenInMessage($0) })
         .overlay(alignment: .bottom) { openInResultCard }
+        .sheet(item: $sortingImport) { request in
+            NavigationStack {
+                SortUncategorizedView(only: request.ids)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { sortingImport = nil }
+                                .accessibilityIdentifier("sort.done")
+                        }
+                    }
+            }
+        }
         .confirmationDialog("Undo the last import?", isPresented: $isConfirmingOpenInUndo, titleVisibility: .visible) {
             Button("Undo import", role: .destructive) { undoOpenInImport() }
                 .accessibilityIdentifier("openIn.confirmUndo")
@@ -121,9 +151,16 @@ struct RootView: View {
             }
         }
         .task {
+            // DESKTOP2 "Send a file to the phone": the desktop server hands an upload to the root's
+            // import flow (the preview appears over the current tab; nothing is saved until confirm).
+            DesktopModel.shared.importSink = { [importFlow] request in
+                MainActor.assumeIsolated { importFlow.receiveDesktopUpload(request, context: modelContext) }
+            }
             // First-launch defaults (spec §5 categories + Cash account). Idempotent.
             DefaultDataSeeder.seedIfNeeded(in: modelContext)
             LaunchOptions.applyAfterSeeding(context: modelContext)
+            // NOTIFY1: a reminder tapped while the app wasn't running.
+            if let link = ReminderService.shared.takePendingLink() { openWidgetLink(link) }
             // First run shows onboarding; an existing user (own transactions already) skips it.
             if !hasCompletedOnboarding {
                 if OnboardingGate.hasUserData(context: modelContext) {
@@ -137,6 +174,25 @@ struct RootView: View {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             incoming.runLaunchCleanup()
             LaunchOptions.deliverAsOpenIn(LaunchOptions.openURLAtLaunch)
+        }
+    }
+
+    /// WIDGET1: To review opens the review queue on the Dashboard tab; any other link just opens the app.
+    /// NOTIFY1: a bill reminder opens Recurring (its "Due now" section is at the top), a budget heads-up
+    /// the Budgets tab. Behind App Lock the cover stays until the user unlocks (the screen is underneath).
+    private func openWidgetLink(_ link: WidgetLink) {
+        switch link {
+        case .review:
+            selection = .dashboard
+            dashboardPath = NavigationPath([WidgetLink.review])
+        case .due:
+            selection = .more
+            morePath = NavigationPath([MoreRoute.recurring])
+        case .budgets:
+            selection = .budgets
+            budgetsPath = NavigationPath()
+        case .open:
+            break
         }
     }
 
@@ -157,6 +213,16 @@ struct RootView: View {
                         .accessibilityIdentifier("openIn.result")
                     if let line = result.recurringLine {
                         Text(line).font(.footnote).accessibilityIdentifier("openIn.recurringHint")
+                    }
+                    if let line = result.sortLine {
+                        Button(line) {
+                            sortingImport = SortRequest(ids: Set(result.uncategorizedIds))
+                        }
+                        .font(.footnote)
+                        .accessibilityIdentifier("openIn.sortUncategorized")
+                    }
+                    if let line = result.namesLine {
+                        Text(line).font(.footnote).accessibilityIdentifier("openIn.namesHint")
                     }
                 } else if let openInMessage {
                     Text(openInMessage).accessibilityIdentifier("openIn.result")

@@ -2,9 +2,9 @@ import XCTest
 
 /// Portfolio P1 — investment accounts and their values (docs/requirements/PORTFOLIO.md §10).
 final class PortfolioTests: FinanceUITestCase {
-    private func label(beginsWith text: String) -> XCUIElement {
-        app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
-    }
+    /// Scoped to the top list (the sheet's form while one is up), not the whole app: whole-app
+    /// `containing` queries got the app quarantined for log volume in this class (SESSION_HANDOFF §5).
+    private func label(beginsWith text: String) -> XCUIElement { listButton(beginsWith: text) }
 
     /// A combined (`.accessibilityElement(children: .combine)`) element by identifier: static text
     /// or other, whichever SwiftUI made it.
@@ -15,11 +15,16 @@ final class PortfolioTests: FinanceUITestCase {
 
     /// Scrolls until the element is hittable AND clear of the tab bar (on a tall screen a row can be
     /// "hittable" while it sits under the tab bar, and a swipe on it then does nothing).
-    private func scrollTo(_ element: XCUIElement) {
-        let tabBar = app.tabBars.firstMatch
-        for _ in 0..<12 where !(element.isHittable && (!tabBar.exists || element.frame.maxY < tabBar.frame.minY)) {
-            app.swipeUp()
-        }
+    /// Short drags on the list (never a whole-app swipe, SESSION_HANDOFF §5).
+    private func scrollTo(_ element: XCUIElement) { scrollListTo(element) }
+
+    /// A row of the top list after a sheet closed: the screen is back wherever its list was, and
+    /// the Dashboard / Accounts lists grew (A1/A2 charts), so the row may be below the screen (a
+    /// lazy list creates rows on screen only): short drags until it is there, clear of the tab bar.
+    private func shownRow(beginsWith text: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let row = label(beginsWith: text)
+        scrollTo(row)
+        return wait(row, file: file, line: line)
     }
 
     private func openAccounts() {
@@ -47,8 +52,8 @@ final class PortfolioTests: FinanceUITestCase {
         // The name's keyboard (and its hide bar) still covers the lower form: hide it first.
         if app.buttons["form.hideKeyboard"].exists { app.buttons["form.hideKeyboard"].tap() }
         sleep(1)
-        value.tap()
-        value.typeText("98400")
+        // Every keystroke must arrive (at high load "98400" arrived as "984", merge gate).
+        typeVerified("98400", into: value, expected: "$98,400.00")
         snap("01-new-401k")
         app.navigationBars["New Account"].buttons["Save"].tap()
         waitGone(app.navigationBars["New Account"])
@@ -57,8 +62,8 @@ final class PortfolioTests: FinanceUITestCase {
         XCTAssertTrue(row.label.contains("401(k)"), row.label)
         XCTAssertTrue(row.label.contains("$98,400.00"), row.label)
         XCTAssertTrue(row.label.contains("as of"), row.label)
-        XCTAssertTrue(app.staticTexts["INVESTMENTS"].exists || app.otherElements["INVESTMENTS"].exists
-                      || app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "INVESTMENTS")).firstMatch.exists)
+        // The section header (the label may be upper-cased or not; A3 builds the sections in a ForEach).
+        XCTAssertTrue(topList.staticTexts.containing(NSPredicate(format: "label BEGINSWITH[c] %@", "Investments")).firstMatch.exists)
         XCTAssertTrue(id("accounts.updateValues").exists)
         snap("02-accounts-investments")
     }
@@ -76,36 +81,40 @@ final class PortfolioTests: FinanceUITestCase {
         let brokerage = wait(app.textFields["values.field.Brokerage"])
         XCTAssertTrue(app.textFields["values.field.401(k)"].exists)
         XCTAssertFalse(id("values.save").isEnabled, "nothing typed: nothing to save")
-        brokerage.tap()
+        // The sheet lists the card's order (most money first, A2): Brokerage is below the 401(k).
+        scrollListTo(brokerage)
+        focus(brokerage)
         brokerage.typeText("50000")
         snap("04-update-values")
         id("values.save").tap()
         waitGone(app.navigationBars["Update Values"])
 
-        // The card shows the new value as of today; the 401(k) row (left empty) is unchanged.
-        let row = wait(label(beginsWith: "Brokerage"))
+        // The card shows the new value as of today; the 401(k) row (left empty) is unchanged. The
+        // Dashboard may be scrolled anywhere after the sheet (a lazy list creates on-screen rows only).
+        let row = shownRow(beginsWith: "Brokerage")
         XCTAssertTrue(row.label.contains("$50,000.00"), row.label)
-        XCTAssertEqual(label(beginsWith: "401(k)").label, k401Before, "an empty row saves nothing")
+        XCTAssertEqual(shownRow(beginsWith: "401(k)").label, k401Before, "an empty row saves nothing")
 
         // Same day again: the row says what it replaces.
         scrollTo(update)
         update.tap()
         let again = wait(app.textFields["values.field.Brokerage"])
-        again.tap()
+        scrollListTo(again)
+        focus(again)
         again.typeText("51000")
         XCTAssertTrue(wait(app.staticTexts["values.replaces.Brokerage"]).label.contains("$50,000.00"))
         snap("05-replaces")
         id("values.save").tap()
         waitGone(app.navigationBars["Update Values"])
-        XCTAssertTrue(wait(label(beginsWith: "Brokerage")).label.contains("$51,000.00"))
+        XCTAssertTrue(shownRow(beginsWith: "Brokerage").label.contains("$51,000.00"))
 
         // Detail: one history entry for today, at the new value.
-        label(beginsWith: "Brokerage").tap()
+        shownRow(beginsWith: "Brokerage").tap()
         wait(app.navigationBars["Brokerage"])
         XCTAssertTrue(id("accountDetail.balance").firstMatch.label.contains("51,000"))
         let history = app.buttons.matching(identifier: "accountDetail.value")
         // P2: the sample Brokerage's holdings sit above the history (a lazy list creates rows on screen only).
-        for _ in 0..<8 where !history.firstMatch.exists { app.swipeUp() }
+        for _ in 0..<8 where !history.firstMatch.exists { dragListUp() }
         wait(history.firstMatch)
         XCTAssertEqual(history.matching(NSPredicate(format: "label CONTAINS %@", "51,000")).count, 1, "one value for the day")
         XCTAssertEqual(history.matching(NSPredicate(format: "label CONTAINS %@", "50,000")).count, 0, "replaced, not added")
@@ -116,12 +125,14 @@ final class PortfolioTests: FinanceUITestCase {
     func testDeleteNewestValue() {
         launch(sampleData: true)
         openAccounts()
+        // Investments sit below the net worth chart (A1): scroll to them.
+        scrollTo(label(beginsWith: "Brokerage"))
         wait(label(beginsWith: "Brokerage")).tap()
         wait(app.navigationBars["Brokerage"])
         let before = id("accountDetail.balance").firstMatch.label
         let history = app.buttons.matching(identifier: "accountDetail.value")
         // P2: the sample Brokerage's holdings sit above the history (a lazy list creates rows on screen only).
-        for _ in 0..<8 where !history.firstMatch.exists { app.swipeUp() }
+        for _ in 0..<8 where !history.firstMatch.exists { dragListUp() }
         wait(history.firstMatch)
         let newest = history.element(boundBy: 0)
         scrollTo(newest)
@@ -136,7 +147,7 @@ final class PortfolioTests: FinanceUITestCase {
         waitForExpectations(timeout: 5)
         // Back to the top (the history is below the holdings on the sample Brokerage). A pushed
         // screen, not a sheet: a swipe down only scrolls.
-        for _ in 0..<8 where !id("accountDetail.balance").firstMatch.exists { app.swipeDown() }
+        for _ in 0..<8 where !id("accountDetail.balance").firstMatch.exists { dragListDown() }
         XCTAssertNotEqual(id("accountDetail.balance").firstMatch.label, before, "uses the previous value now")
         snap("07-after-delete")
     }
@@ -145,11 +156,11 @@ final class PortfolioTests: FinanceUITestCase {
     func testNoInvestmentsNoCard() {
         launch()
         wait(tab("Dashboard"))
-        for _ in 0..<3 { app.swipeUp() }
+        for _ in 0..<3 { dragListUp() }
         XCTAssertFalse(id("dashboard.updateValues").exists)
         openAccounts()
         XCTAssertFalse(id("accounts.updateValues").exists)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Investment accounts (401(k)"))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Add any account with +"))
             .firstMatch.exists)
     }
 
@@ -183,6 +194,7 @@ final class PortfolioTests: FinanceUITestCase {
         app.navigationBars["Checking"].buttons.firstMatch.tap()
         wait(app.navigationBars["Accounts"])
         sleep(1)
+        scrollTo(label(beginsWith: "Brokerage"))
         label(beginsWith: "Brokerage").tap()
         wait(app.navigationBars["Brokerage"])
         wait(id("accountDetail.edit")).tap()
@@ -199,15 +211,26 @@ final class PortfolioTests: FinanceUITestCase {
         update.tap()
         wait(app.navigationBars["Update Values"])
         XCTAssertTrue(id("values.save").isHittable, "Save is in the bar")
+        // A lazy Form creates rows on screen only: at AX XL with the keyboard up (the sheet focuses the
+        // first field), Brokerage is below it. Put the keyboard away, then a few short drags at most
+        // (long drag loops here flooded XCTest's logging and crashed the app).
+        if id("form.hideKeyboard").exists {
+            id("form.hideKeyboard").tap()
+            waitGone(app.keyboards.firstMatch)
+        }
+        let brokerageField = app.textFields["values.field.Brokerage"]
+        if !brokerageField.exists { scrollListTo(brokerageField, tries: 4) }
         XCTAssertEqual(app.textFields["values.field.Brokerage"].label, "Brokerage value")
         snap("09-update-values-ax-xl")
         app.navigationBars["Update Values"].buttons["Cancel"].tap()
         waitGone(app.navigationBars["Update Values"])
         let row = label(beginsWith: "Brokerage")
-        for _ in 0..<12 where !row.isHittable { app.swipeDown() }
+        // The list may be scrolled either way after the sheet: look below, then above.
+        scrollTo(row)
+        for _ in 0..<24 where !(row.exists && row.isHittable) { dragListDown() }
         row.tap()
         wait(app.navigationBars["Brokerage"])
-        app.swipeUp()
+        dragListUp()
         snap("09b-detail-ax-xl")
     }
 
@@ -270,7 +293,9 @@ final class PortfolioTests: FinanceUITestCase {
         XCTAssertTrue(wait(label(beginsWith: "Brokerage")).label.contains("$50,500.00"), label(beginsWith: "Brokerage").label)
         let cash = label(beginsWith: "Cash").label
         XCTAssertTrue(cash.contains("negative $500.00") || cash.contains("-$500.00"), "Cash is −$500: \(cash)")
-        XCTAssertEqual(combined("accounts.netWorth").label, netBefore, "net worth unchanged")
+        // The total is unchanged; since A3 the caption also says "assets … debts …" (Cash is now a debt).
+        func total(_ label: String) -> String { label.components(separatedBy: ", ").prefix(2).joined(separator: ", ") }
+        XCTAssertEqual(total(combined("accounts.netWorth").label), total(netBefore), "net worth unchanged")
         snap("10-after-transfer")
         tab("Dashboard").tap()
         let spending = NSPredicate(format: "label BEGINSWITH %@", "Spending, $0.00")
@@ -291,9 +316,10 @@ final class PortfolioTests: FinanceUITestCase {
         app.navigationBars.buttons["More"].tap()
         wait(app.buttons["Accounts"]).tap()
         for (name, owner) in [("401(k)", "Sam"), ("Brokerage", "Joint")] {
+            scrollTo(label(beginsWith: name))
             wait(label(beginsWith: name)).tap()
             wait(id("accountDetail.edit")).tap()
-            wait(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Belongs to")).firstMatch).tap()
+            wait(listButton(beginsWith: "Belongs to")).tap()
             wait(app.buttons[owner]).tap()
             app.navigationBars["Edit Account"].buttons["Save"].tap()
             wait(app.navigationBars[name]).buttons.firstMatch.tap()
@@ -332,19 +358,25 @@ final class PortfolioTests: FinanceUITestCase {
     func testEditValueFromHistory() {
         launch(sampleData: true)
         openAccounts()
+        // Investments sit below the net worth chart (A1): scroll to them.
+        scrollTo(label(beginsWith: "401(k)"))
         wait(label(beginsWith: "401(k)")).tap()
         wait(app.navigationBars["401(k)"])
-        let history = app.buttons.matching(identifier: "accountDetail.value")
-        let newest = wait(history.firstMatch)
+        // The value history sits below the P3 performance sections (gain, allocation, change over
+        // time) in a lazy List: its rows exist only once scrolled to.
+        let newest = app.buttons.matching(identifier: "accountDetail.value").firstMatch
         scrollTo(newest)
-        newest.tap()
+        wait(newest).tap()
         wait(app.navigationBars["Edit Value"])
         let field = app.textFields["Value"]
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "123456")
         app.navigationBars["Edit Value"].buttons["Save"].tap()
         waitGone(app.navigationBars["Edit Value"])
-        XCTAssertTrue(id("accountDetail.balance").firstMatch.label.contains("123,456"))
+        // Back to the top (the header row left the lazy list while the history was in view).
+        let balance = id("accountDetail.balance").firstMatch
+        for _ in 0..<12 where !balance.exists { dragListDown() }
+        XCTAssertTrue(wait(balance).label.contains("123,456"), balance.label)
         snap("14-after-edit")
     }
 }

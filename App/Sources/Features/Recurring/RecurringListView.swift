@@ -18,6 +18,8 @@ struct RecurringListView: View {
     @Query private var accounts: [AccountRecord]
     @Query private var categories: [CategoryRecord]
     @Query private var settingsRows: [AppSettingsRecord]
+    /// For Mark paid's "Already saved" note only (`DuplicateFinder.markPaidMatch`).
+    @Query private var transactions: [TransactionRecord]
 
     @State private var editor: EditorTarget?
     @State private var pendingDelete: RecurringRuleRecord?
@@ -72,6 +74,15 @@ struct RecurringListView: View {
             } else if let record = rulesById[item.ruleId] {
                 indexByRule[item.ruleId] = rows.count
                 rows.append(RecurringDueRow(rule: record, date: item.date, count: 1))
+            }
+        }
+        if !rows.isEmpty {
+            let history = transactions.toDomain()
+            for i in rows.indices {
+                guard let rule = rows[i].rule.toDomain(),
+                      let match = DuplicateFinder.markPaidMatch(rule: rule, occurrence: rows[i].date, in: history,
+                                                                calendar: RecurringProcessor.calendar) else { continue }
+                rows[i].alreadySaved = DuplicateWarning.sentence(match, accounts: accounts, now: now)
             }
         }
         return rows
@@ -232,6 +243,35 @@ struct RecurringListView: View {
                 }
             }
 
+            // FORECAST1 / SUBS1: read-only screens built on these rules and the history (they follow
+            // the person filter).
+            if !rules.isEmpty || !transactions.isEmpty {
+                Section("Overview") {
+                    NavigationLink {
+                        SubscriptionsView()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Subscriptions", systemImage: "creditcard")
+                            Text("Recurring charges, monthly and yearly totals, price changes")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("recurring.subscriptions")
+                    NavigationLink {
+                        CashAheadView()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Cash ahead", systemImage: "chart.line.uptrend.xyaxis")
+                            Text("Projected balance of checking, savings and cash for the next 30–90 days")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("recurring.cashAhead")
+                }
+            }
+
             if !activeRules.isEmpty {
                 Section("Active rules") {
                     ForEach(activeRules) { rule in ruleRow(rule) }
@@ -344,6 +384,11 @@ struct RecurringListView: View {
         VStack(alignment: .leading, spacing: 8) {
             RecurringRow(rule: row.rule, category: category(row.rule.categoryId),
                          subtitle: dueSubtitle(row), currencyCode: currencyCode)
+            if let alreadySaved = row.alreadySaved {
+                // Like the entry form's warning: informs, never blocks; Skip is the way out if it's the same.
+                DuplicateNoteLabel(text: alreadySaved + " Mark paid adds another one; Skip if it's the same.")
+                    .accessibilityIdentifier("recurring.markPaidDuplicate")
+            }
             HStack {
                 Button {
                     RecurringProcessor.markPaid(row.rule, occurrence: row.date, context: modelContext)
@@ -415,6 +460,8 @@ struct RecurringDueRow: Identifiable {
     let rule: RecurringRuleRecord
     let date: Date
     var count: Int
+    /// "Already saved on Oct 1 in Checking." (Mark paid would add a look-alike).
+    var alreadySaved: String? = nil
     var id: UUID { rule.id }
 }
 

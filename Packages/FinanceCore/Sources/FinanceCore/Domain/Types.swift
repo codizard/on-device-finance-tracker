@@ -22,6 +22,11 @@ public enum AccountType: String, Codable, Hashable, Sendable, CaseIterable {
     case cash
     case investment
     case other
+    /// A debt (Accounts & net worth A3, ACCOUNTS_NET_WORTH.md §5.4): mortgage, auto, student, HELOC,
+    /// personal. Its balance is negative (what is owed); it follows balance updates ("What you owe").
+    case loan
+    /// A home, vehicle or other property (A3): its balance is the user's estimate (≥ 0, balance updates).
+    case property
 }
 
 /// What kind of investment account (only for `AccountType.investment`; docs/requirements/PORTFOLIO.md
@@ -35,5 +40,24 @@ public enum InvestmentKind: String, Codable, Hashable, Sendable, CaseIterable {
     case hsa
     case plan529
     case crypto
+    case other
+}
+
+/// What kind of loan (only for `AccountType.loan`, A3, §5.4). Stored in the account's
+/// `investmentKindRaw` column (the column holds the sub-kind of investment, loan and property
+/// accounts; never renamed, GR-9). Raw values are stored and backed up: pinned (`WireFormatGoldenTests`).
+public enum LoanKind: String, Codable, Hashable, Sendable, CaseIterable {
+    case mortgage
+    case auto
+    case student
+    case heloc
+    case personal
+    case other
+}
+
+/// What kind of property (only for `AccountType.property`, A3, §5.4). Stored like `LoanKind`.
+public enum PropertyKind: String, Codable, Hashable, Sendable, CaseIterable {
+    case home
+    case vehicle
     case other
 }

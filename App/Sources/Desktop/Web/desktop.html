@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Finance Tracker</title>
+<link rel="stylesheet" href="/desktop.css">
+<script src="/reports.js" defer></script>
+<script src="/desktop.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <h1>Finance Tracker</h1>
+  <nav id="nav" hidden aria-label="Sections">
+    <button type="button" data-view="dashboard">Dashboard</button>
+    <button type="button" data-view="transactions">Transactions</button>
+    <button type="button" data-view="accounts">Accounts</button>
+    <button type="button" data-view="budgets">Budgets</button>
+    <button type="button" data-view="reports">Reports</button>
+    <button type="button" data-view="send">Send a file</button>
+    <button type="button" data-view="add" class="primary">Add transaction</button>
+    <button type="button" id="signout" class="quiet">Sign out</button>
+  </nav>
+</header>
+
+<main id="main">
+  <section id="pair" hidden aria-labelledby="pair-title">
+    <h2 id="pair-title">Pair this browser</h2>
+    <p>On your iPhone, open Finance Tracker → Settings → Open on Desktop and type the 8-digit code shown there.</p>
+    <form id="pair-form" autocomplete="off">
+      <label for="pair-code">Code</label>
+      <input id="pair-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" pattern="[0-9 ]*" required>
+      <button type="submit" class="primary">Pair</button>
+    </form>
+    <p id="pair-status" role="status" aria-live="polite"></p>
+    <p class="note">The data stays on your iPhone. This page reads it over your Wi-Fi only while the Open on Desktop screen is open.</p>
+  </section>
+
+  <section id="view" hidden aria-live="polite"></section>
+</main>
+<p id="toast" role="status" aria-live="polite" hidden></p>
+<svg id="svgns" hidden aria-hidden="true" focusable="false"></svg>
+</body>
+</html>

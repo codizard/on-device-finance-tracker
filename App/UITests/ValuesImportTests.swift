@@ -3,9 +3,8 @@ import XCTest
 /// Portfolio P2b — values CSV import and the values / holdings CSV exports
 /// (docs/requirements/PORTFOLIO.md §14.7.4). The picker is replaced by `-UITestImportFile`.
 final class ValuesImportTests: FinanceUITestCase {
-    private func label(beginsWith text: String) -> XCUIElement {
-        app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
-    }
+    /// Scoped to the top list (the sheet's form while one is up): see SESSION_HANDOFF §5.
+    private func label(beginsWith text: String) -> XCUIElement { listButton(beginsWith: text) }
 
     private func openImportExport() {
         tab("More").tap()
@@ -15,7 +14,13 @@ final class ValuesImportTests: FinanceUITestCase {
 
     private func scrollToExist(_ element: XCUIElement) {
         // A lazy list creates rows on screen only.
-        for _ in 0..<12 where !(element.exists && element.isHittable) { app.swipeUp() }
+        // Short drags on the list, never a whole-app swipe (SESSION_HANDOFF §5).
+        // Stops as soon as it shows: every check snapshots the list (a 20-check loop on a visible
+        // element got the app quarantined for logging volume, A3 run).
+        for _ in 0..<20 {
+            if element.exists && element.isHittable { return }
+            dragListUp()
+        }
     }
 
     /// "Import a file…": the header says which values file it is (IMP-37), no format question.
@@ -102,8 +107,9 @@ final class ValuesImportTests: FinanceUITestCase {
         launch(sampleData: true, importFile: nativeFile())
         openImportExport()
         startValuesImport("This app")
-        XCTAssertEqual(wait(id("valuesImport.summary")).label, "2 to add · 0 already there · 1 differs from yours")
-        let additions = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "To add (2)")).firstMatch
+        // The differing value is a sample value: the wording says so everywhere (backlog 7).
+        XCTAssertEqual(wait(id("valuesImport.summary")).label, "2 to add · 0 already there · 1 differs from the sample data")
+        let additions = listButton(beginsWith: "To add (2)")
         scrollToExist(additions)
         wait(additions).tap()
         XCTAssertTrue(wait(app.staticTexts["401(k) · 1 value, \(month(d.add401k))"]).exists)
@@ -114,6 +120,8 @@ final class ValuesImportTests: FinanceUITestCase {
         XCTAssertTrue(row.label.contains("Sample: $"), "a sample value is labelled so: \(row.label)")
         XCTAssertTrue(row.label.contains("File: $1.00"), row.label)
         XCTAssertTrue(id("valuesImport.useAll").label.hasPrefix("Use the file's value for all 1"))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH[c] %@", "Different from the sample data (1)"))
+                      .firstMatch.exists, "the header says sample data")
         snap("01-values-preview")
         id("valuesImport.import").tap()
         waitGone(app.navigationBars["Import Values"])
@@ -121,12 +129,12 @@ final class ValuesImportTests: FinanceUITestCase {
 
         // Same file again: only the difference is left; switch it on.
         startValuesImport("This app")
-        XCTAssertEqual(wait(id("valuesImport.summary")).label, "0 to add · 2 already there · 1 differs from yours")
+        XCTAssertEqual(wait(id("valuesImport.summary")).label, "0 to add · 2 already there · 1 differs from the sample data")
         scrollToExist(row)
         XCTAssertFalse(id("valuesImport.import").isEnabled, "nothing to write while you keep yours")
         let hint = id("valuesImport.nothingHint")
         scrollToExist(hint)
-        XCTAssertEqual(hint.label, "Nothing to change: every value is already there or kept as yours.", "says why Import is off")
+        XCTAssertEqual(hint.label, "Nothing to change: every value is already there or kept as it is.", "says why Import is off")
         scrollToExist(row)
         row.switches.firstMatch.exists ? row.switches.firstMatch.tap() : row.tap()
         XCTAssertEqual(row.value as? String, "1")
@@ -139,6 +147,9 @@ final class ValuesImportTests: FinanceUITestCase {
         // The 401(k)'s value of that day (e.g. Aug 31) is the file's now.
         app.navigationBars["Import / Export"].buttons.firstMatch.tap()
         wait(app.buttons["Accounts"]).tap()
+        // Investments sit below the net worth chart (A1): scroll to them.
+        wait(app.navigationBars["Accounts"])
+        scrollToExist(label(beginsWith: "401(k)"))
         wait(label(beginsWith: "401(k)")).tap()
         wait(app.navigationBars["401(k)"])
         let changed = historyRow(of: "401(k)", containing: "$1.00")
@@ -155,7 +166,7 @@ final class ValuesImportTests: FinanceUITestCase {
         openImportExport()
         startValuesImport("Monarch balances (best known layout)")
         XCTAssertEqual(wait(id("valuesImport.summary")).label, "1 to add · 0 already there · 0 differ from yours")
-        let skipped = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Skipped lines (1)")).firstMatch
+        let skipped = listButton(beginsWith: "Skipped lines (1)")
         scrollToExist(skipped)
         wait(skipped).tap()
         XCTAssertTrue(wait(app.staticTexts["Line 3: Savings is not an investment account"]).exists)
@@ -165,7 +176,7 @@ final class ValuesImportTests: FinanceUITestCase {
         XCTAssertEqual(wait(id("importExport.valuesResult")).label, "Added 1 value.")
     }
 
-    /// PORT-P2-21/22: both exports open the system's save sheet. Its contents run in another
+    /// PORT-P2-21/22 (+ the A2 balances export): every export opens the system's save sheet. Its contents run in another
     /// process (not in the app's element tree), so the test sees the sheet by the screen behind it
     /// shrinking into a card, looks at it in the screenshot, and swipes it away.
     func testExportSheetsAppear() {
@@ -176,7 +187,8 @@ final class ValuesImportTests: FinanceUITestCase {
             for _ in 0..<20 { if condition() { return true }; Thread.sleep(forTimeInterval: 0.5) }
             return condition()
         }
-        for (row, snapName) in [("importExport.exportValues", "05-export-values"), ("importExport.exportHoldings", "06-export-holdings")] {
+        for (row, snapName) in [("importExport.exportBalances", "04-export-balances"), ("importExport.exportValues", "05-export-values"),
+                                ("importExport.exportHoldings", "06-export-holdings")] {
             let button = id(row)
             scrollToExist(button)
             wait(button).tap()
@@ -200,70 +212,109 @@ final class ValuesImportTests: FinanceUITestCase {
         snap("07-values-preview-ax-xl")
     }
 
-    /// Review NITs (P2b): a switched-off new account is not counted in the summary nor listed in
-    /// "To add"; an archived target is marked "(archived)"; the hint under a disabled Import names the cause (new accounts switched off /
-    /// every line skipped).
-    func testSwitchedOffNewAccountAndNothingHintByCause() {
+    // MARK: Review NITs (P2b), one fresh app per case
+    //
+    // A3 sign-off: these three were one test that crashed the app via XCTest's logging-volume
+    // quarantine (SESSION_HANDOFF §5). Each case now runs in its own fresh app, and every query is
+    // scoped to the top list (the sheet's form while one is up) — no whole-app lookups.
+
+    /// An element of the top list by identifier (typed via `elementTypes`).
+    private func listId(_ identifier: String) -> XCUIElement {
+        topList.descendants(matching: Self.elementTypes[identifier] ?? .any)[identifier]
+    }
+
+    /// Opens Import / Export from More and starts the picked values file.
+    private func startValuesImportFromMore() {
+        tab("More").tap()
+        wait(topList.buttons["Import / Export"]).tap()
+        wait(app.navigationBars["Import / Export"])
+        let row = listId("importExport.importFile")
+        scrollToExist(row)
+        wait(row).tap()
+        wait(app.navigationBars["Import Values"])
+    }
+
+    private func switchOff(_ element: XCUIElement) {
+        scrollToExist(element)
+        let toggle = element.switches.firstMatch
+        (toggle.exists ? toggle : element).tap()
+    }
+
+    /// An existing (archived) account's value and a new account: switching the new one off leaves 1,
+    /// the switched-off account isn't listed under "To add", and the archived target says so.
+    func testSwitchedOffNewAccountIsNotCountedOrListed() {
         let d = days
         let mixed = valuesFile("values-mixed.csv", [(d.add401k, "401(k)", "30000", ""), (d.yesterday, "Roth IRA", "7000", "")])
-        let newOnly = valuesFile("values-new-only.csv", [(d.yesterday, "Roth IRA", "7000", ""), (d.yesterday, "Checking", "5", "")])
-        let skippedOnly = valuesFile("values-skipped-only.csv", [(d.yesterday, "Checking", "5", "")])
-        launch(sampleData: true, importFiles: [mixed, newOnly, skippedOnly])
+        launch(sampleData: true, importFile: mixed)
         // Archive the 401(k) first: the only match may still be backfilled, and the list says so.
         tab("More").tap()
-        wait(app.buttons["Accounts"]).tap()
-        wait(label(beginsWith: "401(k)")).tap()
-        wait(id("accountDetail.edit")).tap()
+        wait(topList.buttons["Accounts"]).tap()
+        wait(app.navigationBars["Accounts"])
+        let account = label(beginsWith: "401(k)")
+        scrollToExist(account)
+        wait(account).tap()
+        wait(app.navigationBars.firstMatch.buttons["accountDetail.edit"]).tap()
         wait(app.navigationBars["Edit Account"])
-        let archivedSwitch = app.switches["Archived"]
-        scrollToExist(archivedSwitch)
-        wait(archivedSwitch).switches.firstMatch.exists ? archivedSwitch.switches.firstMatch.tap() : archivedSwitch.tap()
-        XCTAssertEqual(archivedSwitch.value as? String, "1")
+        let archived = topList.switches["Archived"]
+        scrollToExist(archived)
+        switchOff(archived)
+        XCTAssertEqual(archived.value as? String, "1")
         app.navigationBars["Edit Account"].buttons["Save"].tap()
+        waitGone(app.navigationBars["Edit Account"])
         wait(app.navigationBars["401(k)"]).buttons.firstMatch.tap()
         wait(app.navigationBars["Accounts"]).buttons.firstMatch.tap()
-        wait(app.buttons["Import / Export"]).tap()
+        wait(topList.buttons["Import / Export"]).tap()
         wait(app.navigationBars["Import / Export"])
+        let row = listId("importExport.importFile")
+        scrollToExist(row)
+        wait(row).tap()
+        wait(app.navigationBars["Import Values"])
 
-        // 1. An existing (archived) account's value and a new account: switching the new one off
-        //    leaves 1.
-        startValuesImport("This app")
-        XCTAssertEqual(wait(id("valuesImport.summary")).label, "2 to add · 0 already there · 0 differ from yours")
-        let newAccount = id("valuesImport.newAccount.0")
-        scrollToExist(newAccount)
-        wait(newAccount).switches.firstMatch.exists ? newAccount.switches.firstMatch.tap() : newAccount.tap()
+        let summary = listId("valuesImport.summary")
+        XCTAssertEqual(wait(summary).label, "2 to add · 0 already there · 0 differ from yours")
+        let newAccount = listId("valuesImport.newAccount.0")
+        switchOff(newAccount)
         XCTAssertEqual(newAccount.value as? String, "0")
-        XCTAssertEqual(id("valuesImport.summary").label, "1 to add · 0 already there · 0 differ from yours")
+        waitLabel(summary, equals: "1 to add · 0 already there · 0 differ from yours")
         let additions = label(beginsWith: "To add (1)")
         scrollToExist(additions)
         wait(additions).tap()
-        XCTAssertTrue(wait(app.staticTexts["401(k) (archived) · 1 value, \(month(d.add401k))"]).exists)
-        XCTAssertFalse(app.staticTexts["Roth IRA (new) · 1 value, \(month(d.yesterday))"].exists, "a switched-off account isn't listed")
-        XCTAssertTrue(id("valuesImport.import").isEnabled)
-        XCTAssertFalse(id("valuesImport.nothingHint").exists)
+        XCTAssertTrue(wait(topList.staticTexts["401(k) (archived) · 1 value, \(month(d.add401k))"]).exists)
+        XCTAssertFalse(topList.staticTexts["Roth IRA (new) · 1 value, \(month(d.yesterday))"].exists,
+                       "a switched-off account isn't listed")
+        XCTAssertTrue(app.navigationBars["Import Values"].buttons["valuesImport.import"].isEnabled)
+        XCTAssertFalse(listId("valuesImport.nothingHint").exists)
         snap("08-values-switched-off")
-        id("valuesImport.cancel").tap()
-        waitGone(app.navigationBars["Import Values"])
+    }
 
-        // 2. Only a new account's values (and a skipped line): switched off → nothing to import.
-        startValuesImport("This app")
-        XCTAssertEqual(wait(id("valuesImport.summary")).label, "1 to add · 0 already there · 0 differ from yours")
-        scrollToExist(newAccount)
-        wait(newAccount).switches.firstMatch.exists ? newAccount.switches.firstMatch.tap() : newAccount.tap()
-        XCTAssertEqual(id("valuesImport.summary").label, "0 to add · 0 already there · 0 differ from yours")
+    /// Only a new account's values (and a skipped line): switched off → nothing to import, and the
+    /// hint names the cause.
+    func testNothingHintWhenTheNewAccountsAreSwitchedOff() {
+        let d = days
+        let newOnly = valuesFile("values-new-only.csv", [(d.yesterday, "Roth IRA", "7000", ""), (d.yesterday, "Checking", "5", "")])
+        launch(sampleData: true, importFile: newOnly)
+        startValuesImportFromMore()
+        let summary = listId("valuesImport.summary")
+        XCTAssertEqual(wait(summary).label, "1 to add · 0 already there · 0 differ from yours")
+        switchOff(listId("valuesImport.newAccount.0"))
+        waitLabel(summary, equals: "0 to add · 0 already there · 0 differ from yours")
         XCTAssertFalse(label(beginsWith: "To add").exists, "nothing left to list")
-        XCTAssertFalse(id("valuesImport.import").isEnabled)
-        let hint = id("valuesImport.nothingHint")
+        XCTAssertFalse(app.navigationBars["Import Values"].buttons["valuesImport.import"].isEnabled)
+        let hint = listId("valuesImport.nothingHint")
         scrollToExist(hint)
         XCTAssertEqual(wait(hint).label, "Nothing to import: the new accounts are switched off.")
         snap("09-values-hint-switched-off")
-        id("valuesImport.cancel").tap()
-        waitGone(app.navigationBars["Import Values"])
+    }
 
-        // 3. Every line skipped.
-        startValuesImport("This app")
-        XCTAssertEqual(wait(id("valuesImport.summary")).label, "0 to add · 0 already there · 0 differ from yours")
-        XCTAssertFalse(id("valuesImport.import").isEnabled)
+    /// Every line skipped: nothing to import, and the hint says so.
+    func testNothingHintWhenEveryLineIsSkipped() {
+        let d = days
+        let skippedOnly = valuesFile("values-skipped-only.csv", [(d.yesterday, "Checking", "5", "")])
+        launch(sampleData: true, importFile: skippedOnly)
+        startValuesImportFromMore()
+        XCTAssertEqual(wait(listId("valuesImport.summary")).label, "0 to add · 0 already there · 0 differ from yours")
+        XCTAssertFalse(app.navigationBars["Import Values"].buttons["valuesImport.import"].isEnabled)
+        let hint = listId("valuesImport.nothingHint")
         scrollToExist(hint)
         XCTAssertEqual(wait(hint).label, "Nothing to import: every line was skipped (see Skipped lines).")
         snap("10-values-hint-all-skipped")

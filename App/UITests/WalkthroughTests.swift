@@ -36,7 +36,6 @@ final class WalkthroughTests: FinanceUITestCase {
         launch(onboarding: true)
         wait(app.buttons["Get Started"])
         snap("20-onboarding")
-        // The first account is where you spend: Investment isn't offered (portfolio P1, R17).
         app.buttons["Get Started"].tap()
         wait(app.navigationBars["Currency"])
         // Continue sits under the long inline currency list.
@@ -49,6 +48,8 @@ final class WalkthroughTests: FinanceUITestCase {
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Start empty")).firstMatch.tap()
         wait(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Type")).firstMatch).tap()
         wait(app.buttons["Savings"])
-        XCTAssertFalse(app.buttons["Investment"].exists, "no Investment as the first account")
+        // F1 (lead PM): the first account mirrors Add Account — the same types, Investment included
+        // (was portfolio P1 R17: no Investment here).
+        XCTAssertTrue(app.buttons["Investment"].exists, "the same types as Add Account")
     }
 }

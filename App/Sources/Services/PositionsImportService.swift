@@ -100,6 +100,12 @@ enum PositionsImportService {
     /// Bytes already read (the import flow reads a file once to detect it, IMP-37): the same checks
     /// and result as `readContents(of:)`.
     static func readContents(data: Data, fileName: String, preset: PositionsPreset, calendar: Calendar) -> ReadResult {
+        // I4 part 2a: an investment OFX download (the import flow's 20 MB limit applies; the reader is bounded).
+        if preset == .ofx {
+            let file = PositionsOFX.parse(data: data, fileName: fileName, calendar: calendar)
+            return ReadResult(fileName: fileName, file: file, suggestedDay: file.asOfDate,
+                              daySource: file.asOfDate == nil ? .none : .content)
+        }
         if data.count > PositionsCSV.maxBytes {
             var file = PositionsCSV.parse(text: "", preset: preset, calendar: calendar)
             file.failure = PositionsCSV.tooLargeMessage
@@ -124,6 +130,9 @@ enum PositionsImportService {
     static func apply(_ plan: PositionsImportPlan, context: ModelContext, calendar: Calendar,
                       save: (ModelContext) throws -> Void = { try $0.save() }) throws -> Summary {
         guard plan.canImport else { throw Failure.nothingToImport }
+        // A data operation: a running automatic backup is cancelled, none starts (AB-16).
+        let hold = DataOperationGate.shared.begin()
+        defer { hold.end() }
 
         // 1. Check the store still matches the plan (nothing changed yet).
         let accounts = try context.fetch(FetchDescriptor<AccountRecord>())

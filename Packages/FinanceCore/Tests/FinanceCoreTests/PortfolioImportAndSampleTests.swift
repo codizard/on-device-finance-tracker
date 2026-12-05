@@ -34,7 +34,9 @@ final class PortfolioImportAndSampleTests: XCTestCase {
         let bv = a.valuations.filter { $0.accountId == brokerage.id }
         XCTAssertEqual(bv.count, 6)   // the start + 5 month ends
         XCTAssertEqual(a.valuations.filter { $0.accountId == retirement.id }.count, 6)
-        XCTAssertTrue(a.valuations.allSatisfy { $0.value >= 0 && $0.date <= asOf && Valuation.normalize($0.value) == $0.value })
+        XCTAssertTrue(a.valuations.filter { $0.family == .value }
+            .allSatisfy { $0.value >= 0 && $0.date <= asOf && Valuation.normalize($0.value) == $0.value })
+        XCTAssertTrue(a.valuations.allSatisfy { $0.date <= asOf && Valuation.normalize($0.value) == $0.value })
         // A monthly $300 transfer into the brokerage; nothing logged into the 401(k).
         let into = a.transactions.filter { $0.toAccountId == brokerage.id }
         XCTAssertEqual(into.count, 6)

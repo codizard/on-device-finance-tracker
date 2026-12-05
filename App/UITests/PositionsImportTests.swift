@@ -46,6 +46,8 @@ final class PositionsImportTests: FinanceUITestCase {
         for _ in 0..<40 where !nav.exists {
             if positions.exists && positions.isHittable { positions.tap() }
             else if brokerage.exists && brokerage.isHittable { brokerage.tap() }
+            // I3 made "Which app or bank…?" long: the positions row is below the fold.
+            else if app.navigationBars["Which app or bank is this file from?"].exists { app.swipeUp() }
             else { usleep(250_000) }
         }
         wait(nav)
@@ -100,6 +102,9 @@ final class PositionsImportTests: FinanceUITestCase {
         // Detail of "Individual".
         app.navigationBars["Import / Export"].buttons.firstMatch.tap()
         wait(app.buttons["Accounts"]).tap()
+        // Investments sit below the net worth chart (A1): scroll to them.
+        wait(app.navigationBars["Accounts"])
+        scrollTo(label(beginsWith: "Individual"))
         wait(label(beginsWith: "Individual")).tap()
         wait(app.navigationBars["Individual"])
         XCTAssertTrue(id("accountDetail.balance").firstMatch.label.contains("77,327.22"))
@@ -116,6 +121,8 @@ final class PositionsImportTests: FinanceUITestCase {
         snap("03-detail-holdings")
 
         let history = app.buttons.matching(identifier: "accountDetail.value")
+        // The value history is below the holdings and "Balance over time" (A1): scroll to it first.
+        scrollTo(history.firstMatch)
         let row = wait(history.firstMatch)
         scrollTo(row)
         XCTAssertTrue(row.label.contains("from a positions file"), row.label)
@@ -152,6 +159,9 @@ final class PositionsImportTests: FinanceUITestCase {
         partner.typeText("Sam")
         app.navigationBars.buttons["More"].tap()
         wait(app.buttons["Accounts"]).tap()
+        // Investments sit below the net worth chart (A1): scroll to them.
+        wait(app.navigationBars["Accounts"])
+        scrollTo(label(beginsWith: "401(k)"))
         wait(label(beginsWith: "401(k)")).tap()
         wait(id("accountDetail.edit")).tap()
         wait(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Belongs to")).firstMatch).tap()
@@ -204,6 +214,9 @@ final class PositionsImportTests: FinanceUITestCase {
         launch(sampleData: true)
         tab("More").tap()
         wait(app.buttons["Accounts"]).tap()
+        // Investments sit below the net worth chart (A1): scroll to them.
+        wait(app.navigationBars["Accounts"])
+        scrollTo(label(beginsWith: "Brokerage"))
         wait(label(beginsWith: "Brokerage")).tap()
         wait(app.navigationBars["Brokerage"])
         wait(holdingRows.firstMatch)
@@ -273,7 +286,7 @@ final class PositionsImportTests: FinanceUITestCase {
         for _ in 0..<15 where !id("accountDetail.updateValue").exists { app.swipeDown() }
         wait(id("accountDetail.updateValue")).tap()
         let field = wait(app.textFields["values.field.Vanguard …2222"])
-        field.tap()
+        focus(field)
         field.typeText("1000")
         id("values.save").tap()
         waitGone(app.navigationBars["Update Value"])

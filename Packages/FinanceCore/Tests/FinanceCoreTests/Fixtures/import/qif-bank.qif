@@ -1,0 +1,24 @@
+!Type:Bank
+D9/ 1'25
+T2,500.00
+PACME CORP PAYROLL
+LSalary
+^
+D9/3'25
+T-54.20
+PSAFEWAY #1234
+MWeekly shop
+LGroceries
+C*
+^
+D9/10'25
+T-1,200.00
+N1043
+PLandlord
+LHousing:Rent
+^
+D9/15'25
+T-300.00
+PTransfer to savings
+L[Savings]
+^

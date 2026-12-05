@@ -15,8 +15,13 @@ struct TransactionDetailView: View {
     @Query private var categories: [CategoryRecord]
     @Query private var accounts: [AccountRecord]
     @Query private var settingsRows: [AppSettingsRecord]
+    /// BULK1 "Apply to similar": the same-merchant count for the button.
+    @Query private var allTransactions: [TransactionRecord]
 
     @State private var isEditing = false
+    @State private var showsSimilar = false
+    @State private var undoOffer: BulkUndoOffer?
+    @State private var undoReport: BulkActions.Report?
     @State private var isConfirmingDelete = false
     /// Set before deleting so the body stops reading the record's properties (reading a deleted
     /// SwiftData model can trap) while the view is being popped.
@@ -142,6 +147,18 @@ struct TransactionDetailView: View {
                 }
             }
 
+            if similarCount > 1 {
+                Section {
+                    Button {
+                        showsSimilar = true
+                    } label: {
+                        Label("Change category for all \(similarCount) from “\(record.merchant)”…",
+                              systemImage: "square.stack.3d.up")
+                    }
+                    .accessibilityIdentifier("detail.applyToSimilar")
+                }
+            }
+
             Section {
                 Button(role: .destructive) {
                     isConfirmingDelete = true
@@ -160,6 +177,20 @@ struct TransactionDetailView: View {
         .sheet(isPresented: $isEditing) {
             TransactionEntryView(editing: record)
         }
+        .sheet(isPresented: $showsSimilar) {
+            SimilarCategorySheet(sourceId: record.id) { undoOffer = $0 }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let offer = undoOffer {
+                BulkUndoBanner(offer: offer, onUndo: {
+                    undoOffer = nil
+                    undoReport = BulkUndoOffer.perform(offer, in: modelContext)
+                }, onClose: { undoOffer = nil })
+            }
+        }
+        .alert(item: $undoReport) { report in
+            Alert(title: Text(report.title), message: Text(report.message), dismissButton: .default(Text("OK")))
+        }
         .confirmationDialog(
             "Delete this transaction?",
             isPresented: $isConfirmingDelete,
@@ -170,6 +201,14 @@ struct TransactionDetailView: View {
         } message: {
             Text("This can't be undone.")
         }
+    }
+
+    /// Transactions from the same merchant (folded) and of the same type, this one included.
+    private var similarCount: Int {
+        guard record.transactionType != .transfer,
+              !record.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return 0 }
+        let live = allTransactions.filter { !$0.isGone }.map { $0.toDomain() }
+        return BulkEdit.similar(to: record.toDomain(), in: live).count
     }
 
     private func markReviewed() {

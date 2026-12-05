@@ -14,6 +14,13 @@ enum Household {
         return name.isEmpty ? "Partner" : name
     }
 
+    /// The partner's name when the user has set one (Settings), else nil. HOUSE1's "Me & partner"
+    /// view and its Dashboard card show only then.
+    static func partnerNameIfSet(_ stored: String?) -> String? {
+        let name = stored?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? nil : name
+    }
+
     static func label(for owner: AccountOwner, partnerName: String?) -> String {
         switch owner {
         case .me: return "Me"

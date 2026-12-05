@@ -3,8 +3,9 @@ import XCTest
 
 final class ReportsTests: XCTestCase {
     let cal = TestSupport.calendar
-    let checking = Account(name: "Checking", type: .checking, openingBalance: 1000)
-    let card = Account(name: "Card", type: .creditCard)
+    // Fixed `createdAt`: derived series count an account from its start (ACC-4).
+    let checking = Account(name: "Checking", type: .checking, openingBalance: 1000, createdAt: TestSupport.date(2026, 1, 1))
+    let card = Account(name: "Card", type: .creditCard, createdAt: TestSupport.date(2026, 1, 1))
     let food = Category(name: "Food", colorHex: "#FF0000")
     lazy var groceries = Category(name: "Groceries", parentId: food.id)
     lazy var restaurants = Category(name: "Restaurants", parentId: food.id)
@@ -99,7 +100,7 @@ final class ReportsTests: XCTestCase {
         let interval = DateInterval(start: TestSupport.date(2026, 10, 1, 0), end: TestSupport.date(2026, 12, 1, 0))
         let r = Reports.accountBalancesOverTime(accounts: [checking, card], transactions: txs + [
             tx(.expense, "60", nil, 2026, 10, 18, account: card),
-        ], valuations: [], in: interval, calendar: cal)
+        ], valuations: [], in: interval, now: TestSupport.date(2026, 12, 15), calendar: cal)
         XCTAssertEqual(r.map(\.name), ["Checking", "Card"])
         // Checking: 1000 - 999 (Sep) then Oct: -1385.50 + 3000 - 400 => 1215.50; Nov: -7 => 1208.50.
         XCTAssertEqual(r[0].points.map(\.balance), [TestSupport.dec("1215.50"), TestSupport.dec("1208.50")])
@@ -111,10 +112,12 @@ final class ReportsTests: XCTestCase {
     }
 
     func testNetWorthOverTimeExcludesArchived() {
-        var old = Account(name: "Old", type: .cash, openingBalance: 5000)
+        // Archived, no activity since it started in Jan 2025: counts only in Jan 2025 (ACC-5).
+        var old = Account(name: "Old", type: .cash, openingBalance: 5000, createdAt: TestSupport.date(2025, 1, 10))
         old.isArchived = true
         let interval = month(2026, 10)
-        let r = Reports.netWorthOverTime(accounts: [checking, card, old], transactions: txs, valuations: [], in: interval, calendar: cal)
+        let r = Reports.netWorthOverTime(accounts: [checking, card, old], transactions: txs, valuations: [], in: interval,
+                                         now: TestSupport.date(2026, 11, 5), calendar: cal)
         XCTAssertEqual(r.count, 1)
         // Transfers are net-zero; checking 1215.50 + card 400.
         XCTAssertEqual(r[0].balance, TestSupport.dec("1615.50"))

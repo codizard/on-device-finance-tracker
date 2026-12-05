@@ -1,0 +1,57 @@
+# Smoke UI subset for `scripts/verify.sh --quick` / `scripts/ui-test.sh --smoke`: one or two tests per
+# main flow, so a change that breaks a flow fails the quick gate. NOT a replacement for the full gate
+# (every UI test, incl. Accessibility XL / Dark variants) that runs once per iteration before review.
+# One `Class/testName` per line; `#` starts a comment. Every name must exist and be seen passing
+# (a renamed or deleted test fails the quick gate, like the guardrail names). Keep it at ~25–35 tests;
+# when a flow is added, add its main test here.
+
+# Onboarding
+WalkthroughTests/testOnboarding
+ImportEasyTests/testOnboardingBringMyData                     # onboarding → Bring my data → import
+# Entry + receipt
+WalkthroughTests/testEntryForm
+EntryFormTests/testDashboardScanToSave                        # scan → filled form → Save → in the list
+EntryFormTests/testSwipeDownDoesNotDiscardTypedValues         # typed values never lost to a swipe
+CategorySuggestionTests/testTypedNewMerchantGetsSuggestedCategory
+# Transactions, tabs, Budgets / Reports screens
+NavigationTests/testSelectedTabAfterSave
+NavigationTests/testMoreRowsOpenAfterAddCancel                # the P0 navigation bug class
+WalkthroughTests/testMainScreensWithSampleData                # Dashboard, Transactions, Budgets, Reports, More
+HouseholdTests/testSingleUserSeesNoFilterAndOneAddButton
+# Recurring
+RecurringTests/testTwiceAMonthPayroll
+QuickFixesF1Tests/testNoCategoryRecurringExpenseShowsAsSpendingAfterMarkPaid
+# Dashboard + Edit Dashboard
+DashboardEditTests/testDefaultLayoutIsTodaysOrder
+DashboardEditTests/testEditorListsCardsInOrderAndHidingApplies
+QuickFixesF1Tests/testDashboardAccountsByBalanceTopThreeAndSeeAll
+QuickFixesF1Tests/testQuickAddRowAtAccessibilityXL            # one Accessibility XL screen
+# Accounts + Update Balance
+QuickFixesF1Tests/testAddAccountOpeningBalanceStartsEmpty
+BankAndDebtTests/testBankSuggestionsAndTheSuggestedName      # A3: Bank / brokerage, suggested name, clash
+BankAndDebtTests/testNewMortgageAndHome                      # A3: a loan and a home, Property / Loans sections
+BalanceUpdateTests/testUpdateBalancesFromTheDashboard
+BalanceUpdateTests/testUpdateFromTheDetailThenDelete
+NetWorthTrendTests/testAccountsPageShowsTheNetWorthChartAndOpensReports
+# Investments + Update Values
+PortfolioTests/testCreateInvestmentAccountWithValue
+PortfolioTests/testUpdateValuesFromDashboard
+# Import a file (Import / Export also lists Back up / Restore)
+ImportTests/testOneImportEntry
+ImportTests/testMonarchImportThenSameFileThenUndo             # import, same file again, Undo
+ImportAnyFileTests/testUnknownLayoutIsMappedImportedAndRemembered
+ImportEasyTests/testOpenInFromTheDashboard                    # Open in… (Inbox copy) → import → Undo
+ImportEasyTests/testSeveralFilesAtOnce
+# Values import
+ValuesImportTests/testDifferingRowKeepsYoursThenUseFile       # a differing value is kept unless chosen
+# Positions import
+PositionsImportTests/testFidelityImportThenSameDayReimport
+# Themes (also opens the Restore picker)
+ThemeTests/testAppearanceAndAccent
+ThemeTests/testChoiceSurvivesRelaunch
+# Newer-store refusal (GR-13)
+NewerStoreTests/testNewerStoreShowsOnlyTheCalmRefusal
+# Automatic backup (AB1)
+AutoBackupUITests/testTurnOnChooseFolderAndFirstBackup      # turn on, pick the folder, first verified backup, Back up now
+# Balances from a screenshot (A4)
+ScreenshotReadTests/testOverviewFillsTwoListsTheThirdAndSavesFromAScreenshot

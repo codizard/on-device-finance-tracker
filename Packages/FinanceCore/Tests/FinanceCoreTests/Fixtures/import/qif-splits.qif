@@ -1,0 +1,19 @@
+!Type:Bank
+D9/20'25
+T-150.00
+PCOSTCO
+MBig shop
+SGroceries
+EFood
+$-100.00
+SHousehold:Supplies
+$-35.00
+S[Savings]
+EMoved to savings
+$-15.00
+^
+D9/21'25
+T-12.00
+PCAFE
+LDining
+^

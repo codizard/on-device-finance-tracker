@@ -13,6 +13,9 @@ public enum PositionsPreset: String, Hashable, Sendable, CaseIterable {
     /// (`positionsImportKey`). Give them their own layout once a real export has been seen.
     case wellsFargo
     case chase
+    /// I4 part 2a: an investment account's OFX / QFX download (`PositionsOFX`), never a CSV layout and never
+    /// offered in "Which brokerage?". Its key `ofx:<last 4>` is the bank downloads' source key scheme.
+    case ofx
 
     public var displayName: String {
         switch self {
@@ -22,6 +25,7 @@ public enum PositionsPreset: String, Hashable, Sendable, CaseIterable {
         case .wellsFargo: return "Wells Fargo"
         case .chase: return "Chase"
         case .generic: return "Other"
+        case .ofx: return "OFX download"
         }
     }
 
@@ -29,9 +33,12 @@ public enum PositionsPreset: String, Hashable, Sendable, CaseIterable {
     public var usesGenericRules: Bool {
         switch self {
         case .generic, .wellsFargo, .chase: return true
-        case .fidelity, .schwab, .vanguard: return false
+        case .fidelity, .schwab, .vanguard, .ofx: return false
         }
     }
+
+    /// A CSV layout ("Which brokerage?", the brokerage-name match); `.ofx` is read from OFX only.
+    public var isCSVLayout: Bool { self != .ofx }
 }
 
 /// One holding read from a file, before it belongs to any valuation (a draft of `Holding`).
@@ -58,6 +65,8 @@ public enum PositionsWarning: Hashable, Sendable {
     case totalMismatch(account: String, rows: Decimal, fileTotal: Decimal)
     /// Generic: a date cell that couldn't be read.
     case unreadableDate(text: String, line: Int)
+    /// OFX (I4 part 2a): a position whose security isn't in the file's security list: named by its id.
+    case notInSecurityList(account: String, id: String)
 
     public func text(money: (Decimal) -> String = PositionsCSV.money) -> String {
         switch self {
@@ -67,6 +76,8 @@ public enum PositionsWarning: Hashable, Sendable {
             return "\(account.isEmpty ? "" : account + ": ")Rows add up to \(money(rows)); the file says \(money(fileTotal))"
         case let .unreadableDate(text, line):
             return "Couldn't read the date '\(text)' in line \(line); choose the date in the preview."
+        case let .notInSecurityList(account, id):
+            return "\(account.isEmpty ? "" : account + " ")\(id): not in the file's security list, so it is named by its id (CUSIP). Check it."
         }
     }
 }
@@ -137,6 +148,9 @@ public struct PositionsFile: Hashable, Sendable {
     public var emptyRowCount: Int
     /// Why nothing could be used (no header, too large); nil when there is at least one account.
     public var failure: String?
+    /// Lines the preview shows under everything (I4 part 2a OFX: investment transactions not imported, no
+    /// cost basis, a mixed file's bank part).
+    public var footnotes: [String] = []
 }
 
 /// Positions CSV parser (docs/requirements/PORTFOLIO.md §14.6). Pure; never throws, never crashes:
@@ -232,6 +246,18 @@ public enum PositionsCSV {
     }
 
     /// Header cell as compared: trimmed, case-folded, `_` = space, inner whitespace collapsed.
+    /// Known cash / core money-market symbols (a holding with one is cash).
+    static let cashSymbols: Set<String> = ["SPAXX", "FDRXX", "FCASH", "SWVXX", "VMFXX", "CORE", "CASH"]
+
+    /// PORT-P2-5: the file's value and shares × price differ by more than max($0.05, 0.1 %) — the
+    /// difference, else nil (prices in files are rounded, so a cent or two is not a mismatch). Shared by
+    /// the CSV and OFX readers.
+    static func mismatch(fileValue: Decimal, computed: Decimal) -> Decimal? {
+        let diff = abs(fileValue - computed)
+        let limit = max(Decimal(string: "0.05")!, abs(fileValue) * Decimal(string: "0.001")!)
+        return diff > limit ? diff : nil
+    }
+
     static func headerKey(_ raw: String) -> String {
         raw.lowercased().replacingOccurrences(of: "_", with: " ")
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -285,7 +311,8 @@ private struct Layout {
                 .quantity: ["shares"], .price: ["share price"], .value: ["total value"],
             ], required: { $0.isSuperset(of: [.accountId, .value]) && ($0.contains(.symbol) || $0.contains(.name)) },
             requiredDescription: "Account Number, Total Value and Symbol or Investment Name")
-        case .generic, .wellsFargo, .chase:
+        case .generic, .wellsFargo, .chase, .ofx:
+            // `.ofx` never reaches the CSV parser (`PositionsOFX`); the generic rules keep it total.
             return Layout(synonyms: [
                 .symbol: ["symbol", "ticker", "asset", "fund symbol", "code"],
                 .name: ["name", "description", "security", "security name", "investment", "investment name",
@@ -619,9 +646,7 @@ private struct Parser {
 
         guard let index = accountIndex[key] else { return }
         if let fileDecimal, let computed {
-            let diff = abs(fileDecimal - computed)
-            let limit = max(Decimal(string: "0.05")!, abs(fileDecimal) * Decimal(string: "0.001")!)
-            if diff > limit {
+            if let diff = PositionsCSV.mismatch(fileValue: fileDecimal, computed: computed) {
                 let who = accounts[index].maskedId.isEmpty ? accounts[index].fileAccountName : accounts[index].maskedId
                 let label = symbol.isEmpty ? name : symbol
                 accounts[index].warningItems.append(.priceMismatch(account: who, holding: label, difference: diff))
@@ -632,11 +657,9 @@ private struct Parser {
                                                 kind: kind))
     }
 
-    static let cashSymbols: Set<String> = ["SPAXX", "FDRXX", "FCASH", "SWVXX", "VMFXX", "CORE", "CASH"]
-
     /// Certain cash: a known cash symbol or Schwab's "Cash & Cash Investments" row.
     func isCash(symbol: String, name: String) -> Bool {
-        if Self.cashSymbols.contains(symbol.uppercased()) { return true }
+        if PositionsCSV.cashSymbols.contains(symbol.uppercased()) { return true }
         return symbol.lowercased() == "cash & cash investments" || name.lowercased() == "cash & cash investments"
     }
 

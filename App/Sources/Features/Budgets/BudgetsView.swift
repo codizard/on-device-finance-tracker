@@ -20,6 +20,16 @@ struct BudgetsView: View {
     /// Budget math maps every record and runs BudgetCalculator per category; recompute only when
     /// the data or the displayed month changes.
     @State private var snapshotCache = RenderCache<SnapshotKey, BudgetMonthSnapshot>()
+    /// BUDIMP1 "Import budgets…": the import flow, every file read as budgets.
+    @StateObject private var importFlow = ImportFlowModel()
+    @State private var isPickingFile = false
+    @State private var budgetsResult: String?
+    @State private var budgetImports = 0
+    /// BUDSUG1 "Suggest from my spending…": the sheet, its result line and a counter for the Undo row.
+    @State private var isSuggesting = false
+    @State private var suggestResult: String?
+    @State private var suggestSaves = 0
+    @Environment(\.modelContext) private var modelContext
 
     struct SnapshotKey: Equatable {
         let transactions: Int
@@ -59,10 +69,19 @@ struct BudgetsView: View {
                 monthSwitcher
                 if snapshot.hasBudgets {
                     summary(snapshot)
+                } else if !categories.isEmpty {
+                    Button {
+                        isSuggesting = true
+                    } label: {
+                        Label("Suggest from my spending…", systemImage: "wand.and.stars")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .prominentButton()
+                    .accessibilityIdentifier("budgets.suggestEmpty")
                 }
             } footer: {
                 if !snapshot.hasBudgets {
-                    Text("No budgets yet. Tap a category below to set a monthly limit. Each limit applies to every month, and a parent category's budget includes spending in its subcategories.")
+                    Text("No budgets yet. Get a suggestion for each category from your last three months, or tap a category below to set a monthly limit. Each limit applies to every month, and a parent category's budget includes spending in its subcategories.")
                 }
             }
 
@@ -82,6 +101,8 @@ struct BudgetsView: View {
                     }
                 }
             }
+
+            importSection(hasBudgets: snapshot.hasBudgets)
         }
         .overlay {
             if categories.isEmpty {
@@ -97,6 +118,16 @@ struct BudgetsView: View {
                 }
             }
         }
+        .importFlow(isPicking: $isPickingFile, model: importFlow) { line in
+            budgetsResult = line
+            budgetImports += 1
+        }
+        .sheet(isPresented: $isSuggesting) {
+            BudgetSuggestionsView { line in
+                suggestResult = line
+                suggestSaves += 1
+            }
+        }
         .sheet(item: $editing) { category in
             BudgetEditorView(category: category,
                              budget: budgets.first(where: { $0.categoryId == category.id }),
@@ -105,6 +136,43 @@ struct BudgetsView: View {
     }
 
     // MARK: Pieces
+
+    /// BUDIMP1: bring budgets from YNAB, Monarch or a spreadsheet (the preview shows everything first).
+    private func importSection(hasBudgets: Bool) -> some View {
+        Section {
+            if hasBudgets {
+                // BUDSUG1: with no budgets the same action is the prominent button at the top (one per screen).
+                Button {
+                    isSuggesting = true
+                } label: {
+                    Label("Suggest from my spending…", systemImage: "wand.and.stars")
+                }
+                .accessibilityIdentifier("budgets.suggest")
+            }
+            BudgetSuggestionResultRows(resultLine: suggestResult, refresh: suggestSaves)
+            Button {
+                importFlow.prefersBudgets = true
+                importFlow.pick(present: { isPickingFile = true }, context: modelContext)
+            } label: {
+                Label("Import budgets…", systemImage: "square.and.arrow.down")
+            }
+            .disabled(importFlow.isBusy)
+            .accessibilityIdentifier("budgets.import")
+            PasteButton(payloadType: String.self) { strings in
+                let text = strings.joined(separator: "\n")
+                Task { @MainActor in
+                    importFlow.prefersBudgets = true
+                    importFlow.paste(text, context: modelContext)
+                }
+            }
+            .accessibilityIdentifier("budgets.paste")
+            BudgetImportResultRows(resultLine: budgetsResult, refresh: budgetImports, identifierPrefix: "budgets")
+        } footer: {
+            Text("Suggestions come from your last three full months. Imports read YNAB (the Plan.csv of Export Plan), "
+                 + "Monarch, or any spreadsheet with a category and a monthly amount column. You see every budget, and "
+                 + "keep yours where you already have one, before anything changes.")
+        }
+    }
 
     private var monthSwitcher: some View {
         HStack {
@@ -377,18 +445,13 @@ struct BudgetEditorView: View {
     private func save() {
         guard let limit, limit > 0 else { return }
         guard !category.isGone, budget?.isGone != true else { dismiss(); return }
-        if let budget {
-            budget.monthlyLimit = limit
-        } else {
-            modelContext.insert(BudgetRecord(categoryId: category.id, monthlyLimit: limit))
-        }
-        try? modelContext.save()
+        // The one budget write path (BUDIMP1): the import uses it too.
+        try? BudgetEditing.save(limit: limit, categoryId: category.id, budget: budget, context: modelContext)
         dismiss()
     }
 
     private func remove() {
-        if let budget, !budget.isGone { modelContext.delete(budget) }
-        try? modelContext.save()
+        if let budget { try? BudgetEditing.removeBudget(budget, context: modelContext) }
         dismiss()
     }
 }

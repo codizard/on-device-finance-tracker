@@ -3,7 +3,20 @@ import Foundation
 public struct Account: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
-    public var type: AccountType
+    /// The stored `AccountType` raw value, kept VERBATIM (ACC-GR-10, N5): a type from a newer build
+    /// reads as `.other` (`type`) and survives every read and every other edit; only a real change
+    /// of the type (the Type picker) writes it.
+    public var typeRaw: String
+    /// What kind of money this is. An unknown `typeRaw` reads as `.other`. Setting the type it already
+    /// reads as writes nothing (so `a.type = .other` keeps a `"futureType"`); setting another one
+    /// writes its raw value.
+    public var type: AccountType {
+        get { AccountType(rawValue: typeRaw) ?? .other }
+        set { if newValue != type { typeRaw = newValue.rawValue } }
+    }
+    /// The bank, card issuer or brokerage that holds it (A3, ACC-19), free text, "" = none. Kept
+    /// verbatim; trimmed only when the user edits the field.
+    public var institution: String
     public var openingBalance: Decimal
     public var isArchived: Bool
     public var sortOrder: Int
@@ -26,11 +39,14 @@ public struct Account: Codable, Hashable, Identifiable, Sendable {
         createdAt: Date = Date(),
         owner: AccountOwner = .me,
         investmentKindRaw: String = "",
-        positionsImportKey: String = ""
+        positionsImportKey: String = "",
+        institution: String = "",
+        typeRaw: String? = nil
     ) {
         self.id = id
         self.name = name
-        self.type = type
+        self.typeRaw = typeRaw ?? type.rawValue
+        self.institution = institution
         self.openingBalance = openingBalance
         self.isArchived = isArchived
         self.sortOrder = sortOrder
@@ -41,7 +57,19 @@ public struct Account: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var investmentKind: InvestmentKind? { InvestmentKind(rawValue: investmentKindRaw) }
+    /// The loan kind of a loan account (nil for "" = "Not set" and for a kind from a newer build).
+    public var loanKind: LoanKind? { type == .loan ? LoanKind(rawValue: investmentKindRaw) : nil }
+    /// The property kind of a property account (nil = "Not set" / unknown).
+    public var propertyKind: PropertyKind? { type == .property ? PropertyKind(rawValue: investmentKindRaw) : nil }
+
+    /// A debt: its balance is what is owed, entered as "What you owe" (credit cards and loans, §5.4).
+    public var owesMoney: Bool { type == .creditCard || type == .loan }
 
     /// Balance follows the values the user records (PORTFOLIO.md §4.2), not only transactions.
     public var isValueTracked: Bool { type == .investment }
+
+    /// The family of recorded points this account uses (ACCOUNTS_NET_WORTH.md §5.2 rule 1): values for
+    /// an investment account, balance updates for every other type. Points of the other family (left
+    /// from a type change) are kept and never used (rule 3, ACC-GR-7).
+    public var valuationFamily: ValuationFamily { isValueTracked ? .value : .balance }
 }

@@ -32,6 +32,10 @@ struct ReviewQueueView: View {
     @State private var lastEditedId: UUID?
     @State private var pendingDeleteId: UUID?
     @State private var isConfirmingMarkAll = false
+    /// ALERT1: "Paste a Bank Alert" sheet.
+    @State private var showPaste = false
+    /// BULK1: the queue as a list in Select mode.
+    @State private var showsSelect = false
     /// The card's amount follows Dynamic Type from this default point size.
     @ScaledMetric(relativeTo: .largeTitle) private var amountFontSize: CGFloat = 36
 
@@ -59,6 +63,7 @@ struct ReviewQueueView: View {
                             .foregroundStyle(.secondary)
                         card(for: current)
                         actions(for: current)
+                        pasteButton
                     }
                     .padding()
                 }
@@ -67,6 +72,8 @@ struct ReviewQueueView: View {
                     Label("All caught up", systemImage: "checkmark.circle")
                 } description: {
                     Text("New recurring and imported transactions will show up here for a quick check.")
+                } actions: {
+                    pasteButton
                 }
             }
         }
@@ -79,7 +86,14 @@ struct ReviewQueueView: View {
                 Button("Mark All Reviewed") { isConfirmingMarkAll = true }
                     .disabled(queue.isEmpty)
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Select") { showsSelect = true }
+                    .disabled(queue.isEmpty)
+                    .accessibilityIdentifier("review.select")
+            }
         }
+        .sheet(isPresented: $showPaste) { BankAlertPasteView() }
+        .sheet(isPresented: $showsSelect) { ReviewSelectView() }
         .sheet(item: $editTarget, onDismiss: finishEditing) { target in
             if let record = record(withId: target.id) {
                 TransactionEntryView(editing: record)
@@ -91,7 +105,8 @@ struct ReviewQueueView: View {
         // `presenting:` hands the id to the action: SwiftUI resets `isPresented` (clearing
         // `pendingDeleteId`) before the button action runs.
         .confirmationDialog(
-            "Delete this transaction?",
+            pendingDeleteId.flatMap(record(withId:)).map { BankAlertService.Source.of($0.tags) != nil } == true
+                ? "Discard this transaction?" : "Delete this transaction?",
             isPresented: Binding(
                 get: { pendingDeleteId != nil },
                 set: { if !$0 { pendingDeleteId = nil } }
@@ -99,10 +114,13 @@ struct ReviewQueueView: View {
             titleVisibility: .visible,
             presenting: pendingDeleteId
         ) { id in
-            Button("Delete", role: .destructive) { delete(id: id) }
+            let fromAlert = record(withId: id).map { BankAlertService.Source.of($0.tags) != nil } ?? false
+            Button(fromAlert ? "Discard" : "Delete", role: .destructive) { delete(id: id) }
+                .accessibilityIdentifier("review.confirmDelete")
             Button("Cancel", role: .cancel) { pendingDeleteId = nil }
-        } message: { _ in
-            Text("This can't be undone.")
+        } message: { id in
+            let fromAlert = record(withId: id).map { BankAlertService.Source.of($0.tags) != nil } ?? false
+            Text(fromAlert ? "It came from a bank alert. The same alert won't add it again." : "This can't be undone.")
         }
         .confirmationDialog(
             "Mark all \(queue.count) as reviewed?",
@@ -128,10 +146,14 @@ struct ReviewQueueView: View {
             toAccount: toAccount,
             currencyCode: currencyCode
         )
-        let source = record.recurringRuleId != nil ? "Recurring" : "Added automatically"
+        let alertSource = BankAlertService.Source.of(record.tags)
+        let source = alertSource?.label ?? (record.recurringRuleId != nil ? "Recurring" : "Added automatically")
+        let symbol = alertSource == .wallet ? "wallet.pass" : alertSource != nil ? "text.bubble"
+            : record.recurringRuleId != nil ? "repeat" : "square.and.arrow.down"
+        let notes = alertSource == nil ? [] : alertNotes(for: record)
 
         return VStack(spacing: 12) {
-            Label(source, systemImage: record.recurringRuleId != nil ? "repeat" : "square.and.arrow.down")
+            Label(source, systemImage: symbol)
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -153,6 +175,12 @@ struct ReviewQueueView: View {
             .multilineTextAlignment(.center)
             .font(.subheadline)
             .foregroundStyle(.secondary)
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(notes, id: \.self) { DuplicateNoteLabel(text: $0) }
+                }
+                .accessibilityIdentifier("review.alertNotes")
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
@@ -187,7 +215,7 @@ struct ReviewQueueView: View {
                 Button(role: .destructive) {
                     pendingDeleteId = id
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Label(BankAlertService.Source.of(record.tags) != nil ? "Discard" : "Delete", systemImage: "trash")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -208,7 +236,36 @@ struct ReviewQueueView: View {
     /// After the edit sheet closes. Saving the entry form already cleared the flag; a Cancel keeps
     /// the transaction in the queue (it was not confirmed).
     private func finishEditing() {
+        // ALERT1: a changed account on an alert's transaction is remembered for that card / sender.
+        if let id = lastEditedId, let record = record(withId: id), BankAlertService.Source.of(record.tags) != nil {
+            BankAlertService.learnAccount(recordId: id, accountId: record.accountId)
+        }
         lastEditedId = nil
+    }
+
+    /// "Paste a Bank Alert" (ALERT1): the same parser as the automations, with a preview.
+    private var pasteButton: some View {
+        Button {
+            showPaste = true
+        } label: {
+            Label("Paste a Bank Alert", systemImage: "doc.on.clipboard")
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("review.pasteAlert")
+    }
+
+    /// The alert's notes: account not matched, maybe a transfer (from the alert log), and a saved
+    /// transaction that looks like it (checked now, against every other transaction).
+    private func alertNotes(for record: TransactionRecord) -> [String] {
+        let entry = BankAlertService.entry(for: record.id)
+        var out = BankAlertNotes.lines(accountGuessed: entry?.accountGuessed ?? false, lastFour: entry?.lastFour,
+                                       possibleTransfer: entry?.possibleTransfer ?? false)
+        let others = transactions.filter { !$0.isGone && $0.id != record.id }.toDomain()
+        if !DuplicateFinder.alertMatches(amount: record.amount, merchant: record.merchant, date: record.date,
+                                         type: record.transactionType, in: others, calendar: .current).isEmpty {
+            out.append(BankAlertNotes.looksLikeOne)
+        }
+        return out
     }
 
     private func markAllReviewed() {

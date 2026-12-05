@@ -42,7 +42,7 @@ final class BackupCodecTests: XCTestCase {
         XCTAssertTrue(json.contains("\"amount\" : \"12345678901234.56789\""))
         XCTAssertTrue(json.contains("\"openingBalance\" : \"-0.3\""))
         XCTAssertTrue(json.contains("\"monthlyLimit\" : \"650.35\""))
-        XCTAssertTrue(json.contains("\"schemaVersion\" : 4"))
+        XCTAssertTrue(json.contains("\"schemaVersion\" : 5"))
         XCTAssertTrue(json.contains("\"exportedAt\" : \"2026-09-21T"), json)
         XCTAssertTrue(json.contains(".125Z\""))
         XCTAssertTrue(json.contains("\n  \"")) // pretty printed
@@ -71,6 +71,31 @@ final class BackupCodecTests: XCTestCase {
         XCTAssertTrue(json.contains("\"value\" : \"999999999999.99\""))
         XCTAssertTrue(json.contains("\"source\" : \"laterSource\""))
         XCTAssertEqual(json.components(separatedBy: "\"source\"").count, 2, "manual is omitted")
+    }
+
+    /// ACC-GR-6 (A2): negative balance updates round-trip exactly through backup v4's money strings
+    /// (−1,203.10; −999,999,999,999.99; a +25.00 credit), source verbatim; no new key.
+    func testNegativeBalanceUpdatesRoundTrip() throws {
+        let t0 = Date(timeIntervalSince1970: 1_790_000_000.125)
+        let card = Account(name: "Visa", type: .creditCard, createdAt: t0)
+        let checking = Account(name: "Checking", type: .checking, createdAt: t0)
+        let points = [
+            Valuation(accountId: card.id, date: t0, value: TestSupport.dec("-1203.10"), sourceRaw: Valuation.balanceSource,
+                      createdAt: t0, updatedAt: t0),
+            Valuation(accountId: checking.id, date: t0, value: TestSupport.dec("-999999999999.99"), note: "overdraft – ünï",
+                      sourceRaw: Valuation.balanceSource, createdAt: t0, updatedAt: t0.addingTimeInterval(2)),
+            Valuation(accountId: card.id, date: t0.addingTimeInterval(86_400), value: 25, sourceRaw: Valuation.balanceSource,
+                      createdAt: t0, updatedAt: t0),
+            Valuation(accountId: checking.id, date: t0, value: 7, sourceRaw: "balanceScreenshot", createdAt: t0, updatedAt: t0),
+        ]
+        let doc = BackupDocument(exportedAt: t0, accounts: [card, checking], valuations: points)
+        let data = try BackupCodec.encode(doc)
+        XCTAssertEqual(try BackupCodec.decode(data), doc)
+        let json = String(decoding: data, as: UTF8.self)
+        for key in ["\"value\" : \"-1203.1\"", "\"value\" : \"-999999999999.99\"", "\"value\" : \"25\"",
+                    "\"source\" : \"balance\"", "\"source\" : \"balanceScreenshot\"", "\"schemaVersion\" : 5"] {
+            XCTAssertTrue(json.contains(key), key)
+        }
     }
 
     /// v4 (portfolio P2): holdings and positionsImportKey round-trip every field, texts exactly.
@@ -117,12 +142,75 @@ final class BackupCodecTests: XCTestCase {
 
     func testRejectsFutureSchemaVersionWithClearError() throws {
         var doc = sampleDocument()
-        doc.schemaVersion = 5
+        doc.schemaVersion = 6
         let data = try BackupCodec.encode(doc)
         XCTAssertThrowsError(try BackupCodec.decode(data)) { error in
-            XCTAssertEqual(error as? BackupError, .unsupportedSchemaVersion(found: 5, supported: 4))
-            XCTAssertTrue((error as? LocalizedError)?.errorDescription?.contains("version 5") == true)
+            XCTAssertEqual(error as? BackupError, .unsupportedSchemaVersion(found: 6, supported: 5))
+            XCTAssertTrue((error as? LocalizedError)?.errorDescription?.contains("version 6") == true)
         }
+    }
+
+    /// ACC-GR-11 (A3): v5 round-trips every account field — institution (empty, non-ASCII, 200
+    /// characters), loan / property and their kinds, a type and a kind from a newer build — and writes
+    /// `type` verbatim and `institution` always.
+    func testV5InstitutionAndNewTypesRoundTrip() throws {
+        let t0 = Date(timeIntervalSince1970: 1_790_000_000.125)
+        let long = String(repeating: "Ü", count: 200)
+        let accounts = [
+            Account(name: "Chase Checking", type: .checking, createdAt: t0, institution: "Chase"),
+            Account(name: "Mortgage", type: .loan, openingBalance: TestSupport.dec("-1.5"), createdAt: t0,
+                    investmentKindRaw: LoanKind.mortgage.rawValue, institution: "Rocket Mortgage"),
+            Account(name: "Home", type: .property, createdAt: t0, investmentKindRaw: PropertyKind.home.rawValue),
+            Account(name: "Car loan", type: .loan, createdAt: t0, investmentKindRaw: "futureLoanKind", institution: long),
+            Account(name: "Spaceship", type: .other, createdAt: t0, institution: "Crédit Agricole", typeRaw: "futureType"),
+            Account(name: "Cash", type: .cash, createdAt: t0),
+        ]
+        let doc = BackupDocument(exportedAt: t0, accounts: accounts)
+        let data = try BackupCodec.encode(doc)
+        let back = try BackupCodec.decode(data)
+        XCTAssertEqual(back, doc)
+        XCTAssertEqual(back.accounts.map(\.typeRaw), ["checking", "loan", "property", "loan", "futureType", "cash"])
+        XCTAssertEqual(back.accounts[4].type, .other, "an unknown type reads as Other")
+        XCTAssertEqual(back.accounts.map(\.institution), ["Chase", "Rocket Mortgage", "", long, "Crédit Agricole", ""])
+        XCTAssertEqual(back.accountsOfUnknownType, 1)
+        XCTAssertEqual(back.unknownTypeNote, "1 account of a type this version doesn't know is shown as Other.")
+        XCTAssertNil(sampleDocument().unknownTypeNote)
+        var two = back
+        two.accounts[0].typeRaw = "laterType"
+        XCTAssertEqual(two.unknownTypeNote, "2 accounts of a type this version doesn't know are shown as Other.")
+        let json = String(decoding: data, as: UTF8.self)
+        XCTAssertEqual(json.components(separatedBy: "\"institution\"").count, 7, "institution is always written")
+        for key in ["\"type\" : \"futureType\"", "\"type\" : \"loan\"", "\"type\" : \"property\"",
+                    "\"investmentKind\" : \"futureLoanKind\"", "\"investmentKind\" : \"home\"", "\"institution\" : \"\"",
+                    "\"schemaVersion\" : 5"] {
+            XCTAssertTrue(json.contains(key), key)
+        }
+        XCTAssertEqual(try BackupCodec.encode(back), data, "re-encoding is byte-identical")
+    }
+
+    /// ACC-GR-11 (A3): an older format can't hold A3's data, so writing it is refused — never a v4
+    /// file without the bank names or with a `loan` a v4 reader fails on. Without them a v4 file is
+    /// written as before (no `institution` key).
+    func testOlderVersionCannotHoldA3Data() throws {
+        let t0 = Date(timeIntervalSince1970: 1_790_000_000.125)
+        for (account, reason) in [
+            (Account(name: "Mortgage", type: .loan, createdAt: t0), "loans, property or newer account types"),
+            (Account(name: "Home", type: .property, createdAt: t0), "loans, property or newer account types"),
+            (Account(name: "X", type: .other, createdAt: t0, typeRaw: "futureType"), "loans, property or newer account types"),
+            (Account(name: "Chase", type: .checking, createdAt: t0, institution: "Chase"), "bank / brokerage names"),
+        ] {
+            for version in 1...4 {
+                XCTAssertThrowsError(try BackupCodec.encode(BackupDocument(schemaVersion: version, exportedAt: t0,
+                                                                           accounts: [account]))) { error in
+                    XCTAssertEqual(error as? BackupError, .cannotWriteOlderVersion(version, reason: reason), account.name)
+                }
+            }
+        }
+        var doc = sampleDocument()
+        doc.schemaVersion = 4
+        let v4 = String(decoding: try BackupCodec.encode(doc), as: UTF8.self)
+        XCTAssertFalse(v4.contains("institution"))
+        XCTAssertEqual(try BackupCodec.decode(Data(v4.utf8)).accounts, doc.accounts)
     }
 
     func testRejectsNonBackupsAndBadAmounts() throws {

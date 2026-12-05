@@ -23,6 +23,28 @@ struct CSVFileDocument: FileDocument {
     }
 }
 
+/// Excel workbook payload for `fileExporter` (XLSX1): the `.xlsx` bytes `WorkbookExport` built.
+struct WorkbookFileDocument: FileDocument {
+    /// `org.openxmlformats.spreadsheetml.sheet` (declared by the system; the app imports it too).
+    static let xlsx = UTType("org.openxmlformats.spreadsheetml.sheet") ?? .data
+    static var readableContentTypes: [UTType] { [xlsx] }
+
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.data = data
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
 /// Backup folder payload for `fileExporter`: a DIRECTORY `FileWrapper` holding `backup.json` and a
 /// `receipts/` subdirectory. A fresh wrapper tree is built on every write call.
 struct BackupFolderDocument: FileDocument {
@@ -71,16 +93,18 @@ struct BackupFolderDocument: FileDocument {
 }
 
 /// The single document type handed to the screen's one `fileExporter` (several exporters on one view
-/// hierarchy are unreliable in SwiftUI, so CSV and backup share one modifier).
+/// hierarchy are unreliable in SwiftUI, so CSV, workbook and backup share one modifier).
 enum ExportPayload: FileDocument {
     case csv(CSVFileDocument)
+    case workbook(WorkbookFileDocument)
     case backup(BackupFolderDocument)
 
-    static var readableContentTypes: [UTType] { [.commaSeparatedText, .folder] }
+    static var readableContentTypes: [UTType] { [.commaSeparatedText, WorkbookFileDocument.xlsx, .folder] }
 
     var contentType: UTType {
         switch self {
         case .csv: return .commaSeparatedText
+        case .workbook: return WorkbookFileDocument.xlsx
         case .backup: return .folder
         }
     }
@@ -88,6 +112,8 @@ enum ExportPayload: FileDocument {
     init(configuration: ReadConfiguration) throws {
         if configuration.file.isDirectory {
             self = .backup(try BackupFolderDocument(configuration: configuration))
+        } else if configuration.file.regularFileContents?.prefix(2) == Data("PK".utf8) {
+            self = .workbook(try WorkbookFileDocument(configuration: configuration))
         } else {
             self = .csv(try CSVFileDocument(configuration: configuration))
         }
@@ -96,6 +122,7 @@ enum ExportPayload: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         switch self {
         case let .csv(document): return try document.fileWrapper(configuration: configuration)
+        case let .workbook(document): return try document.fileWrapper(configuration: configuration)
         case let .backup(document): return try document.fileWrapper(configuration: configuration)
         }
     }

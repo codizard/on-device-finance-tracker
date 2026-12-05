@@ -15,14 +15,29 @@ public struct ImportExisting: Hashable, Sendable {
     public var sampleTransactionIds: Set<UUID>
     /// Settings → partner name ("" = none).
     public var partnerName: String
+    /// Every recorded point (values and balance updates, A2): balances in the preview follow them
+    /// (ACC-10), and an account with a balance update is "anchored" (ACC-17, N9). Never written.
+    public var valuations: [Valuation]
+    /// Settings → currency (ISO code): a bank download in another currency is refused (I4).
+    public var currencyCode: String = "USD"
 
     public init(accounts: [Account], categories: [Category], transactions: [Transaction],
-                sampleTransactionIds: Set<UUID> = [], partnerName: String = "") {
+                sampleTransactionIds: Set<UUID> = [], partnerName: String = "", valuations: [Valuation] = [],
+                currencyCode: String = "USD") {
+        self.currencyCode = currencyCode
         self.accounts = accounts
         self.categories = categories
         self.transactions = transactions
         self.sampleTransactionIds = sampleTransactionIds
         self.partnerName = partnerName
+        self.valuations = valuations
+    }
+
+    /// ACC-17 / N9: accounts with any balance-family point. Keep today's balance (IMP-15) is never
+    /// offered or applied for them: their balance follows the latest update, so moving the opening
+    /// balance would not keep today's balance — it would only rewrite the past.
+    public var anchoredAccountIds: Set<UUID> {
+        Set(valuations.filter { $0.family == .balance }.map(\.accountId))
     }
 
     /// "Belongs to" is shown only in a household: some account is the partner's or joint, or a partner name is set.
@@ -36,6 +51,7 @@ public struct ImportExisting: Hashable, Sendable {
         for a in accounts { total = total &+ a.hashValue }
         for c in categories { total = total &+ c.hashValue }
         for t in transactions { total = total &+ t.hashValue }
+        for v in valuations { total = total &+ v.hashValue }
         var h = Hasher()
         h.combine(total)
         h.combine(sampleTransactionIds.count)
@@ -58,6 +74,8 @@ public struct ImportFileAccount: Hashable, Sendable, Identifiable {
     /// For a new account: from the name, improved by the rows (card payments in → credit card).
     public var guessedType: AccountType
     public var guessedKind: InvestmentKind?
+    /// For a new account guessed as a loan (A3, ACC-28): its kind from the name's whole words.
+    public var guessedLoanKind: LoanKind? = nil
     /// From the file's owner column only (IMP-8): partner when every owner value is the partner's name.
     public var guessedOwner: AccountOwner
 }
@@ -100,10 +118,14 @@ public struct ImportChoices: Hashable, Sendable {
     /// File category id (`ImportFileCategory.id`) → where its rows go (IMP-19). Absent = the default
     /// (IMP-18). A choice the user made is never a guess: its rows aren't flagged for the category.
     public var categoryTargets: [String: ImportCategoryTarget]
+    /// MERCH1 "Clean up names": nil = each file's default (`ImportPlanFile.cleansNamesByDefault`).
+    /// Only what an import writes as the name changes; duplicate keys and groups keep the file's text.
+    public var cleanNames: Bool?
 
     public init(targets: [String: ImportAccountTarget] = [:], newAccounts: [String: ImportNewAccount] = [:],
                 unpairedAccounts: [String: UUID] = [:], addAnyway: Set<Int> = [], keepTodaysBalance: [UUID: Bool] = [:],
-                categoryTargets: [String: ImportCategoryTarget] = [:]) {
+                categoryTargets: [String: ImportCategoryTarget] = [:], cleanNames: Bool? = nil) {
+        self.cleanNames = cleanNames
         self.targets = targets
         self.newAccounts = newAccounts
         self.unpairedAccounts = unpairedAccounts
@@ -120,12 +142,22 @@ public struct ImportPlanFile: Hashable, Sendable {
     /// Rows with `file` = this file's index in the import.
     public var rows: [ImportedRow]
     public var unreadable: [ImportRowError]
+    /// Every row of this file goes to the review queue (IMP-29): a best known layout, or a mapping
+    /// with a column still as the app guessed it.
+    public var flagsEveryRow: Bool
 
-    public init(name: String, format: ImportFormat, rows: [ImportedRow], unreadable: [ImportRowError]) {
+    public init(name: String, format: ImportFormat, rows: [ImportedRow], unreadable: [ImportRowError],
+                flagsEveryRow: Bool? = nil) {
         self.name = name
         self.format = format
         self.rows = rows
         self.unreadable = unreadable
+        self.flagsEveryRow = flagsEveryRow ?? !format.isVerified
+    }
+
+    /// MERCH1: the format's default, or for a mapped layout whether its names mostly look like bank text.
+    public var cleansNamesByDefault: Bool {
+        format.cleansNamesByDefault ?? MerchantCleaner.mostlyRaw(rows.prefix(500).map(\.description))
     }
 }
 
@@ -170,6 +202,13 @@ public struct ImportPlan: Hashable, Sendable {
         public var otherAccountId: UUID?
         /// Rows still left out (all when no account is chosen; those on the chosen account itself).
         public var leftOutCount: Int
+        /// ACC-38 (N8): the group is about a loan or property — its rows are on one, or a loan /
+        /// property account exists and the text names a loan in whole words ("MORTGAGE PMT"). The
+        /// preview adds the D-2 line ("Log your monthly payment as an expense; extra principal as a
+        /// transfer."). Like every group it starts as Leave out; the user may choose otherwise.
+        public var aboutALoanOrProperty: Bool = false
+        /// The D-2 line shown under such a group.
+        public static let loanPaymentLine = "Log your monthly payment as an expense; extra principal as a transfer."
     }
 
     /// IMP-15: an existing account that gets history from before the user started.
@@ -219,10 +258,42 @@ public struct ImportPlan: Hashable, Sendable {
         public var id: String { fileAccountId }
     }
 
-    /// A balance as of the end of `date`, from a balances file (IMP-38).
+    /// A balance as of the end of `date`, from a balances file (IMP-38) or the file's own balance
+    /// column (IMP-10a: `fromBalanceColumn`).
     public struct FileBalance: Hashable, Sendable {
         public var date: Date
         public var balance: Decimal
+        public var fromBalanceColumn = false
+    }
+
+    /// IMP-11: an existing account and the file's running balance — information only, never a change.
+    /// ACC-17: an existing account with a balance update that receives imported rows. Rows dated on
+    /// or before its latest update don't change today's balance (the update already includes
+    /// them); Keep today's balance is not offered for it. Information only (changes nothing).
+    public struct AnchoredLine: Hashable, Sendable, Identifiable {
+        public var accountId: UUID
+        public var accountName: String
+        /// The day of the account's latest balance update.
+        public var updateDate: Date
+        /// Imported rows of this account dated on or before that day.
+        public var rowsBefore: Int
+        /// Imported rows dated after it (they do change today's balance).
+        public var rowsAfter: Int
+        public var id: UUID { accountId }
+    }
+
+    public struct BalanceCheck: Hashable, Sendable, Identifiable {
+        public var accountId: UUID
+        public var accountName: String
+        /// The file's newest day with a balance.
+        public var date: Date
+        /// The file's balance at the end of that day.
+        public var fileBalance: Decimal
+        /// The app's balance at the end of that day after this import (with Keep today's balance as chosen).
+        public var appBalance: Decimal
+        public var id: UUID { accountId }
+        /// App − file (0 = they match).
+        public var difference: Decimal { appBalance - fileBalance }
     }
 
     /// IMP-38: balance rows of a balances file imported with transactions that set nothing.
@@ -243,6 +314,16 @@ public struct ImportPlan: Hashable, Sendable {
             self.other = other
             self.otherLooksLikeInvestment = otherLooksLikeInvestment
         }
+    }
+
+    /// MERCH1: one distinct file name and the readable name the import writes for it.
+    public struct CleanedName: Hashable, Sendable, Identifiable {
+        /// As the file writes it ("AMZN Mktp US*2K3AB1").
+        public var original: String
+        /// What is imported ("Amazon").
+        public var cleaned: String
+        public var rowCount: Int
+        public var id: String { original }
     }
 
     public struct Summary: Hashable, Sendable {
@@ -290,6 +371,21 @@ public struct ImportPlan: Hashable, Sendable {
     /// Rows flagged because the app suggested their category (✨, IMP-29).
     public var suggestedCategoryRows: Int
     public var summary: Summary
+    /// IMP-14: rows the file says are pending — added when imported again after they post.
+    public var pending: [Skipped] = []
+    /// IMP-11: the file's running balance next to the app's, for existing accounts (information only).
+    public var balanceChecks: [BalanceCheck] = []
+    /// ACC-17: existing accounts with a balance update that this import adds rows to (information only).
+    public var anchoredLines: [AnchoredLine] = []
+    /// I3: rows the user had excluded in the old app (Copilot, Rocket Money) — left out unless "Add anyway".
+    public var excluded: [Skipped] = []
+    /// …and the ones the user chose "Add anyway" for (added, flagged for review).
+    public var excludedAdded: [Skipped] = []
+    /// MERCH1: "Clean up names" is on for some file of this plan (the switch's state).
+    public var cleansNames = false
+    /// MERCH1: the added expense/income names that cleaning changes, in file order (also when the switch
+    /// is off: the preview offers the switch only when this is not empty).
+    public var cleanedNames: [CleanedName] = []
 
     /// Every account an inserted transaction uses (the undo's recorded account set, IMP-30a).
     public var accountIds: Set<UUID> {
@@ -300,14 +396,15 @@ public struct ImportPlan: Hashable, Sendable {
 
     public var notAddedCount: Int {
         alreadyThere.count + lookAlikes.filter { !$0.added }.count + unpairedGroups.reduce(0) { $0 + $1.leftOutCount }
-            + unreadable.count + skippedAccountRows.count + balanceAdjustments.count + inOtherFile.count
+            + unreadable.count + skippedAccountRows.count + balanceAdjustments.count + inOtherFile.count + pending.count
+            + excluded.count
     }
 
     public var canImport: Bool { !transactions.isEmpty }
 
     // MARK: - File accounts and defaults
 
-    public static func fileAccountKey(_ name: String) -> String { MerchantSuggester.normalize(name) }
+    public static func fileAccountKey(_ name: String) -> String { MerchantSuggester.caseKey(name) }
 
     /// One entry per distinct (folded) account name, in file order, with its match and guesses.
     public static func fileAccounts(rows: [ImportedRow], existing: ImportExisting) -> [ImportFileAccount] {
@@ -343,11 +440,12 @@ public struct ImportPlan: Hashable, Sendable {
                 if only.isArchived { note = "An archived account is named \(name); a new one is proposed." } else { match = only.id }
             }
             var guess = TransactionCSV.guessAccount(name)
-            if guess.type == .other, cardPaymentsIn[key, default: 0] > 0 { guess = (.creditCard, nil) }
+            if guess.type == .other, cardPaymentsIn[key, default: 0] > 0 { guess = (.creditCard, nil, nil) }
             let ownerValues = owners[key] ?? []
             let owner: AccountOwner = !partner.isEmpty && !ownerValues.isEmpty && ownerValues == [partner] ? .partner : .me
             return ImportFileAccount(id: key, name: name, rowCount: counts[key] ?? 0, match: match, note: note,
-                                     guessedType: guess.type, guessedKind: guess.kind, guessedOwner: owner)
+                                     guessedType: guess.type, guessedKind: guess.kind, guessedLoanKind: guess.loanKind,
+                                     guessedOwner: owner)
         }
     }
 
@@ -479,7 +577,8 @@ private struct Builder {
                 let name = MerchantSuggester.collapse(choice.name).isEmpty ? fa.name : MerchantSuggester.collapse(choice.name)
                 let account = Account(name: name, type: choice.type, openingBalance: 0, sortOrder: nextSort, createdAt: now,
                                       owner: choice.owner,
-                                      investmentKindRaw: choice.type == .investment ? (fa.guessedKind?.rawValue ?? "") : "")
+                                      investmentKindRaw: choice.type == .investment ? (fa.guessedKind?.rawValue ?? "")
+                                        : choice.type == .loan ? (fa.guessedLoanKind?.rawValue ?? "") : "")
                 nextSort += 1
                 targetIds[fa.id] = account.id
                 newAccountById[account.id] = (fa.id, account, choice)
@@ -497,17 +596,44 @@ private struct Builder {
     func target(_ name: String) -> UUID? { targetIds[ImportPlan.fileAccountKey(name)] }
 
     mutating func run(balances: [ImportBalanceRow], flagsOverride: Bool?) -> ImportPlan {
-        let warnings = resolveTargets()
+        var warnings = resolveTargets()
+        // The parser's review reasons, one line each (the rows are added, flagged for review).
+        for r in rows {
+            guard let reason = r.reviewReason else { continue }
+            let place = files.count > 1 ? "File \(r.file + 1), line \(r.line)" : "Line \(r.line)"
+            warnings.append("\(place): \(reason).")
+        }
         let unreadable = files.flatMap(\.unreadable)
-        func unverified(_ file: Int) -> Bool { flagsOverride ?? !format(of: file).isVerified }
+        func unverified(_ file: Int) -> Bool {
+            flagsOverride ?? (files.indices.contains(file) ? files[file].flagsEveryRow : !format(of: file).isVerified)
+        }
         var candidates: [Candidate] = []
         var skippedAccountRows: [ImportPlan.Skipped] = []
         var balanceAdjustments: [ImportPlan.Skipped] = []
         var marked: [(row: ImportedRow, accountId: UUID)] = []
+        var pending: [ImportPlan.Skipped] = []
+        var excluded: [ImportPlan.Skipped] = []
+        var excludedAdded: [ImportPlan.Skipped] = []
+        // MERCH1: per file, whether the import writes cleaned names; one clean per distinct text.
+        let cleanByFile = files.map { choices.cleanNames ?? $0.cleansNamesByDefault }
+        var cleanCache: [String: String] = [:]
+        func cleaned(_ text: String) -> String {
+            if let c = cleanCache[text] { return c }
+            let c = MerchantCleaner.clean(text)
+            cleanCache[text] = c
+            return c
+        }
 
-        // Targets first: rows of skipped accounts and Monarch's balance adjustments are left out.
+        // Targets first: rows of skipped accounts, Monarch's balance adjustments and pending rows
+        // (IMP-14) are left out.
         var targeted: [(row: ImportedRow, accountId: UUID, toAccountId: UUID?)] = []
         for r in rows {
+            if r.pending { pending.append(skipped(r)); continue }
+            // I3: excluded in the old app → left out, unless "Add anyway" (then flagged, below).
+            if r.excluded {
+                guard choices.addAnyway.contains(r.ref) else { excluded.append(skipped(r)); continue }
+                excludedAdded.append(skipped(r))
+            }
             if r.marker == .balanceAdjustment { balanceAdjustments.append(skipped(r)); continue }
             guard let accountId = target(r.accountName) else { skippedAccountRows.append(skipped(r)); continue }
             var to: UUID?
@@ -573,9 +699,22 @@ private struct Builder {
         }
         var consumed = Set<UUID>()
         var alreadyThere: [ImportPlan.Skipped] = []
+        // IMP-24 + MERCH1: a file row matches a saved row by the FILE's text; a saved row whose name was
+        // cleaned (by an import with "Clean up names" on, or Clean Names… later) matches by the cleaned
+        // text — whatever the switch says now, so the same file never adds its rows twice.
+        func savedKey(type: TransactionType, accountId: UUID, toAccountId: UUID?, amount: Decimal, date: Date,
+                      description: String) -> String {
+            let k = key(type: type, accountId: accountId, toAccountId: toAccountId, amount: amount, date: date,
+                        description: description)
+            if type == .transfer || !(savedByKey[k]?.isEmpty ?? true) { return k }
+            let c = cleaned(description)
+            guard MerchantSuggester.caseKey(c) != MerchantSuggester.caseKey(description) else { return k }
+            let alt = key(type: type, accountId: accountId, toAccountId: toAccountId, amount: amount, date: date, description: c)
+            return (savedByKey[alt]?.isEmpty ?? true) ? k : alt
+        }
         marked = marked.filter { m in
-            let k = key(type: m.row.type, accountId: m.accountId, toAccountId: nil, amount: m.row.amount, date: m.row.date,
-                        description: m.row.description)
+            let k = savedKey(type: m.row.type, accountId: m.accountId, toAccountId: nil, amount: m.row.amount, date: m.row.date,
+                             description: m.row.description)
             guard var list = savedByKey[k], !list.isEmpty else { return true }
             consumed.insert(list.removeFirst().id)
             savedByKey[k] = list
@@ -586,7 +725,7 @@ private struct Builder {
         // type and cents, ≤ 3 days, any description, one-to-one → a look-alike, not added unless "Add
         // anyway" (then it goes on to pairing / grouping, flagged for review).
         var markedLookAlikes: [ImportPlan.LookAlike] = []
-        var addedAnywayRefs = Set<Int>()
+        var addedAnywayRefs = Set(excludedAdded.map(\.ref))
         let markedMatches = LookAlikeMatcher.match(
             rows: marked.enumerated().map { i, m in
                 (index: i, accountId: m.accountId, type: m.row.type, cents: ImportPlan.cents(m.row.amount),
@@ -607,8 +746,19 @@ private struct Builder {
         }
         marked = marked.enumerated().filter { !notAddedMarked.contains($0.offset) }.map(\.element)
 
-        // IMP-21: pair marked rows (across the files too, IMP-45).
-        let pairing = TransferMatcher.pair(marked.map { (signed: $0.row.signedAmount, day: dayNumber($0.row.date), accountId: $0.accountId) })
+        // IMP-21: pair marked rows (across the files too, IMP-45). ACC-38 (N8): a row on a loan or
+        // property account is never paired by default — it (and the row it would have paired with)
+        // goes to its group, Leave out, with the D-2 line.
+        func isLoanOrProperty(_ id: UUID) -> Bool {
+            let type = accountById[id]?.type ?? newAccountById[id]?.account.type
+            return type == .loan || type == .property
+        }
+        let pairable = marked.indices.filter { !isLoanOrProperty(marked[$0].accountId) }
+        let pairing = TransferMatcher.pair(pairable.map {
+            (signed: marked[$0].row.signedAmount, day: dayNumber(marked[$0].row.date), accountId: marked[$0].accountId)
+        }).map { (pairable[$0.0], pairable[$0.1]) }
+        let loanOrPropertyExists = accountById.values.contains { !$0.isArchived && ($0.type == .loan || $0.type == .property) }
+            || newAccountById.values.contains { $0.account.type == .loan || $0.account.type == .property }
         var paired = Set<Int>()
         for (a, b) in pairing {
             paired.insert(a); paired.insert(b)
@@ -621,12 +771,47 @@ private struct Builder {
                                         unverified: unverified(out.row.file) || unverified(inn.row.file)))
         }
 
+        // IMP-23 (I3): an unpaired marked row whose other side the app already has as a TRANSFER (the
+        // checking file imported last month made it): same account and direction, amount to the cent,
+        // ≤ 4 days apart (and the chosen other account, when the user chose one) → already in the app.
+        // One-to-one, closest date first. A saved expense / income is never converted: such a row was
+        // matched above as a look-alike (IMP-25).
+        var unpairedIndexes = marked.indices.filter { !paired.contains($0) }
+        do {
+            var edges: [(row: Int, saved: Transaction, distance: Int)] = []
+            let savedTransfers = saved.filter { $0.type == .transfer && !consumed.contains($0.id) }
+            for i in unpairedIndexes {
+                let m = marked[i]
+                let out = m.row.signedAmount < 0
+                let cents = ImportPlan.cents(m.row.amount)
+                let chosen = choices.unpairedAccounts[MerchantSuggester.caseKey(m.row.description)]
+                for t in savedTransfers where ImportPlan.cents(t.amount) == cents {
+                    let mine = out ? t.accountId : t.toAccountId
+                    let other = out ? t.toAccountId : t.accountId
+                    guard mine == m.accountId, other != m.accountId else { continue }
+                    if let chosen, other != chosen { continue }
+                    let d = abs(dayNumber(t.date) - dayNumber(m.row.date))
+                    if d <= 4 { edges.append((i, t, d)) }
+                }
+            }
+            var matchedRows = Set<Int>()
+            for e in edges.sorted(by: { ($0.distance, marked[$0.row].row.ref, $0.saved.id.uuidString)
+                < ($1.distance, marked[$1.row].row.ref, $1.saved.id.uuidString) })
+            where !matchedRows.contains(e.row) && !consumed.contains(e.saved.id) {
+                matchedRows.insert(e.row)
+                consumed.insert(e.saved.id)
+                alreadyThere.append(skipped(marked[e.row].row))
+            }
+            unpairedIndexes.removeAll { matchedRows.contains($0) }
+        }
+
         // IMP-22: the rest, grouped by description; Leave out unless the user chose the other account.
         var groupOrder: [String] = []
         var groups: [String: ImportPlan.UnpairedGroup] = [:]
         var groupTransfers: [(candidate: Candidate, group: String, out: Bool)] = []
-        for (i, m) in marked.enumerated() where !paired.contains(i) {
-            let key = MerchantSuggester.normalize(m.row.description)
+        for i in unpairedIndexes {
+            let m = marked[i]
+            let key = MerchantSuggester.caseKey(m.row.description)
             if groups[key] == nil {
                 groupOrder.append(key)
                 groups[key] = ImportPlan.UnpairedGroup(id: key, description: m.row.description, rows: [], targetAccountIds: [],
@@ -634,6 +819,10 @@ private struct Builder {
             }
             groups[key]!.rows.append(skipped(m.row))
             groups[key]!.targetAccountIds.insert(m.accountId)
+            if isLoanOrProperty(m.accountId)
+                || (loanOrPropertyExists && TransactionCSV.guessAccount(m.row.description).type == .loan) {
+                groups[key]!.aboutALoanOrProperty = true
+            }
             let other = choices.unpairedAccounts[key].flatMap { id in
                 accountById[id].flatMap { $0.isArchived ? nil : id } ?? (newAccountById[id] != nil ? id : nil)
             }
@@ -674,7 +863,9 @@ private struct Builder {
         }
         for (i, g) in groupTransfers.enumerated() where !mirrored.contains(i) { candidates.append(g.candidate) }
 
-        for i in candidates.indices where candidates[i].refs.contains(where: addedAnywayRefs.contains) {
+        // Rows the parser flagged with a reason of their own (Guardrails B2, QIF parts vs total): flagged.
+        let reasonRefs = Set(rows.filter { $0.reviewReason != nil }.map(\.ref))
+        for i in candidates.indices where candidates[i].refs.contains(where: { addedAnywayRefs.contains($0) || reasonRefs.contains($0) }) {
             candidates[i].forceReview = true
         }
         candidates.sort { ($0.refs.first ?? 0) < ($1.refs.first ?? 0) }
@@ -682,8 +873,8 @@ private struct Builder {
         // IMP-24: exact duplicates as multisets; IMP-25: look-alikes, one-to-one, closest date first.
         var keep: [Candidate] = []
         for c in candidates {
-            let k = key(type: c.type, accountId: c.accountId, toAccountId: c.toAccountId, amount: c.amount, date: c.date,
-                        description: c.description)
+            let k = savedKey(type: c.type, accountId: c.accountId, toAccountId: c.toAccountId, amount: c.amount, date: c.date,
+                             description: c.description)
             if var list = savedByKey[k], !list.isEmpty {
                 consumed.insert(list.removeFirst().id)
                 savedByKey[k] = list
@@ -743,8 +934,11 @@ private struct Builder {
             case let .existing(id):
                 if existingCategoryIds.contains(id) { resolved[k] = id; matchedCount += 1 }
             case .create:
-                // Bank categories are never created (IMP-18 rule 5).
-                if info.format.isMigrationSource { resolved[k] = creator.create(path: info.name) }
+                // Bank categories are never created (IMP-18 rule 5); a mapped layout's only when the user
+                // chose Create for it.
+                if info.format.isMigrationSource || (chosen == .create && info.format.offersCreate) {
+                    resolved[k] = creator.create(path: info.name)
+                }
             case .none:
                 break
             }
@@ -754,14 +948,34 @@ private struct Builder {
         // Inserts, in file order.
         var transactions: [Transaction] = []
         var suggestedRows = 0
+        var cleanedOrder: [String] = []
+        var cleanedCounts: [String: Int] = [:]
         for (i, c) in keep.enumerated() where !notAddedIndexes.contains(i) {
             var categoryId: UUID?
             var suggested = false
+            var name = c.description
             if c.type != .transfer {
+                let readable = cleaned(c.description)
+                if readable != MerchantSuggester.collapse(c.description) {
+                    if cleanedCounts[c.description] == nil { cleanedOrder.append(c.description) }
+                    cleanedCounts[c.description, default: 0] += 1
+                }
+                if cleanByFile.indices.contains(c.file) ? cleanByFile[c.file] : false { name = readable }
                 let k = CategoryMapper.key(c.categoryPath)
                 if !k.isEmpty {
                     categoryId = resolved[k]
                     suggested = categoryId != nil && suggestedKeys.contains(k)
+                }
+                // IMP-18 rule 5 (bank sources): the user's own history for the description first, then the
+                // bank's category through the table (✨), then the keyword guess.
+                if !c.format.isMigrationSource, categoryId == nil || suggested,
+                   let mine = CategoryMapper.bankHistory(description: c.description, type: c.type, history: saved,
+                                                         categories: existing.categories)
+                    ?? (cleaned(c.description) == c.description ? nil
+                        : CategoryMapper.bankHistory(description: cleaned(c.description), type: c.type, history: saved,
+                                                     categories: existing.categories)) {
+                    categoryId = mine
+                    suggested = true
                 }
                 if categoryId == nil, !c.format.isMigrationSource,
                    let guess = CategoryMapper.bankGuess(description: c.description, type: c.type, history: saved,
@@ -772,7 +986,7 @@ private struct Builder {
             }
             if suggested { suggestedRows += 1 }
             transactions.append(Transaction(date: c.date, amount: c.amount, type: c.type, categoryId: categoryId,
-                                            merchant: c.description, accountId: c.accountId, toAccountId: c.toAccountId,
+                                            merchant: name, accountId: c.accountId, toAccountId: c.toAccountId,
                                             notes: c.notes, tags: c.tags,
                                             needsReview: c.unverified || addAnywayIndexes.contains(i) || c.forceReview || suggested,
                                             createdAt: now, updatedAt: now))
@@ -800,6 +1014,25 @@ private struct Builder {
             oldestBalance[k] = b
         }
 
+        // IMP-10a / IMP-11: the file's own balance column — the balance at the end of each day, per file
+        // account: the day's last row in file order (its first when the file runs newest first). Across
+        // files the first file that has the day wins.
+        var endOfDay: [String: [Int: (date: Date, balance: Decimal)]] = [:]
+        for f in files {
+            let withBalance = f.rows.filter { $0.balanceAfter != nil }
+            guard let first = withBalance.first, let last = withBalance.last else { continue }
+            let descending = dayKey(first.date) > dayKey(last.date)
+            var mine: [String: [Int: (date: Date, balance: Decimal)]] = [:]
+            for r in withBalance {
+                let k = ImportPlan.fileAccountKey(r.accountName), d = dayKey(r.date)
+                if descending, mine[k]?[d] != nil { continue }
+                mine[k, default: [:]][d] = (r.date, r.balanceAfter!)
+            }
+            for (k, days) in mine {
+                for (d, value) in days where endOfDay[k]?[d] == nil { endOfDay[k, default: [:]][d] = value }
+            }
+        }
+
         var newAccounts: [ImportPlan.NewAccountLine] = []
         var createdIds = Set<UUID>()
         for (id, entry) in newAccountById.sorted(by: { $0.value.account.sortOrder < $1.value.account.sortOrder }) {
@@ -817,8 +1050,17 @@ private struct Builder {
                 account.openingBalance = b.balance - upTo
                 today = account.openingBalance + (delta[id] ?? 0)
                 fromFile = ImportPlan.FileBalance(date: b.date, balance: b.balance)
+            } else if account.type != .investment, let days = endOfDay[entry.fileId],
+                      let oldest = days.min(by: { $0.key < $1.key }) {
+                // (a) from the file's balance column: the balance at the end of its oldest day − the rows up to it.
+                let upTo = transactions.filter { ($0.accountId == id || $0.toAccountId == id) && dayKey($0.date) <= oldest.key }
+                    .reduce(Decimal(0)) { $0 + signed($1, for: id) }
+                account.openingBalance = oldest.value.balance - upTo
+                today = account.openingBalance + (delta[id] ?? 0)
+                fromFile = ImportPlan.FileBalance(date: oldest.value.date, balance: oldest.value.balance, fromBalanceColumn: true)
             } else if account.type != .investment, let typed = entry.choice.balanceToday {
-                let value = account.type == .creditCard ? -abs(typed) : typed
+                // ACC-37 (N7): "What you owe" stores −owe exactly; a typed negative is a credit (+).
+                let value = account.owesMoney ? -typed : typed
                 today = value
                 account.openingBalance = value - (delta[id] ?? 0)
             }
@@ -846,8 +1088,24 @@ private struct Builder {
         var balanceLines: [ImportPlan.BalanceLine] = []
         var changes: [ImportPlan.OpeningBalanceChange] = []
         let insertedAccounts = Set(transactions.flatMap { [$0.accountId] + ($0.toAccountId.map { [$0] } ?? []) })
+        let anchored = existing.anchoredAccountIds
+        var anchoredLines: [ImportPlan.AnchoredLine] = []
         for id in insertedAccounts.sorted(by: { (accountById[$0]?.sortOrder ?? 0, $0.uuidString) < (accountById[$1]?.sortOrder ?? 0, $1.uuidString) }) {
             guard let account = accountById[id], account.type != .investment else { continue }
+            // ACC-17 / ACC-GR-13: an account with a balance update follows it. Keep today's balance is
+            // neither offered nor applied (no BalanceLine, no OpeningBalanceChange); the preview says
+            // which rows don't change today's balance.
+            if anchored.contains(id) {
+                if let latest = ValueHistory.anchor(accountId: id, family: .balance, valuations: existing.valuations,
+                                                    asOf: nil, calendar: calendar) {
+                    let own = transactions.filter { $0.accountId == id || $0.toAccountId == id }
+                    let before = own.filter { $0.date < latest.nextDayStart }.count
+                    anchoredLines.append(ImportPlan.AnchoredLine(accountId: id, accountName: account.name,
+                                                                 updateDate: latest.valuation.date, rowsBefore: before,
+                                                                 rowsAfter: own.count - before))
+                }
+                continue
+            }
             let userRows = existing.transactions.filter {
                 !existing.sampleTransactionIds.contains($0.id) && ($0.accountId == id || $0.toAccountId == id)
             }
@@ -870,6 +1128,27 @@ private struct Builder {
             }
         }
 
+        // IMP-11: existing accounts next to the file's newest balance — information only (changes nothing).
+        var balanceChecks: [ImportPlan.BalanceCheck] = []
+        for fa in fileAccounts {
+            guard let id = targetIds[fa.id], newAccountById[id] == nil, let account = accountById[id], account.type != .investment,
+                  !balanceChecks.contains(where: { $0.accountId == id }),
+                  let days = endOfDay[fa.id], let newest = days.max(by: { $0.key < $1.key }) else { continue }
+            let opening = changes.first(where: { $0.accountId == id })?.to ?? account.openingBalance
+            // A balance update on or before that day is where the app's balance starts (ACC-10): rows
+            // dated on or before the update's day are inside it.
+            let anchor = ValueHistory.anchor(accountId: id, family: account.valuationFamily, valuations: existing.valuations,
+                                             asOf: newest.value.date, calendar: calendar)
+            let from = anchor.map { dayKey($0.valuation.date) } ?? Int.min
+            let saved = existing.transactions.filter { dayKey($0.date) <= newest.key && dayKey($0.date) > from }
+                .reduce(Decimal(0)) { $0 + Balances.delta(of: $1, for: id) }
+            let added = transactions.filter { dayKey($0.date) <= newest.key && dayKey($0.date) > from }
+                .reduce(Decimal(0)) { $0 + signed($1, for: id) }
+            balanceChecks.append(ImportPlan.BalanceCheck(accountId: id, accountName: account.name, date: newest.value.date,
+                                                         fileBalance: newest.value.balance,
+                                                         appBalance: (anchor?.valuation.value ?? opening) + saved + added))
+        }
+
         let dated = transactions.map(\.date)
         let summary = ImportPlan.Summary(
             transactionCount: transactions.count, firstDay: dated.min(), lastDay: dated.max(),
@@ -880,15 +1159,22 @@ private struct Builder {
         // Created categories: the creator makes them on demand for a file category whose rows are
         // added (and a parent for a created child), so every one is used.
         let formats = files.map(\.format)
-        return ImportPlan(format: formats.first ?? .native, formats: formats, fileAccounts: fileAccounts,
+        var result = ImportPlan(format: formats.first ?? .native, formats: formats, fileAccounts: fileAccounts,
                           fileCategories: fileCategories, transactions: transactions, newAccounts: newAccounts,
                           newCategories: creator.created, matchedCategoryCount: matchedCount,
                           openingBalanceChanges: changes, balanceLines: balanceLines, alreadyThere: alreadyThere,
                           lookAlikes: lookAlikes, unpairedGroups: groupOrder.compactMap { groups[$0] },
                           unreadable: unreadable, skippedAccountRows: skippedAccountRows,
                           balanceAdjustments: balanceAdjustments, inOtherFile: inOtherFile, unusedBalances: unusedBalances,
-                          warnings: warnings, flagsEveryRow: flagsOverride ?? files.contains { !$0.format.isVerified },
-                          suggestedCategoryRows: suggestedRows, summary: summary)
+                          warnings: warnings, flagsEveryRow: flagsOverride ?? files.contains { $0.flagsEveryRow },
+                          suggestedCategoryRows: suggestedRows, summary: summary, pending: pending,
+                          balanceChecks: balanceChecks, anchoredLines: anchoredLines, excluded: excluded,
+                          excludedAdded: excludedAdded)
+        result.cleansNames = cleanByFile.contains(true)
+        result.cleanedNames = cleanedOrder.map {
+            ImportPlan.CleanedName(original: $0, cleaned: cleaned($0), rowCount: cleanedCounts[$0] ?? 0)
+        }
+        return result
     }
 
     /// IMP-24 key: account, day, type, amount to the cent, normalised description; transfers:
@@ -898,7 +1184,7 @@ private struct Builder {
         if type == .transfer {
             return "t|\(accountId)|\(toAccountId?.uuidString ?? "")|\(cents)|\(dayKey(date))"
         }
-        return "\(type.rawValue)|\(accountId)|\(dayKey(date))|\(cents)|\(MerchantSuggester.normalize(description))"
+        return "\(type.rawValue)|\(accountId)|\(dayKey(date))|\(cents)|\(MerchantSuggester.caseKey(description))"
     }
 }
 

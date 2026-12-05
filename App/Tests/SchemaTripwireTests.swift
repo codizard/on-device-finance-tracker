@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import FinanceCore
 @testable import FinanceTracker
 
 /// Guardrail GR-2 (docs/GUARDRAILS.md): any change to the stored SwiftData schema fails here until
@@ -45,7 +46,29 @@ final class SchemaTripwireTests: XCTestCase {
                 lines.append("\(entity.name).\(relationship.name): relationship → \(relationship.destination)")
             }
         }
+        // ACC-GR-9 (N6, from A2): the raw values of every stored enum and of the valuation sources are
+        // part of the approved schema. The columns are `String`s, so a new raw value never moved a
+        // property line — a new case (or a renamed / removed one) now fails here too, until it is
+        // reviewed and the store generation is bumped.
+        for (name, raws) in storedRawValues {
+            lines.append("Enum \(name): \(raws.joined(separator: ","))")
+        }
         return lines.sorted().joined(separator: "\n") + "\n"
+    }
+
+    /// Every stored enum's raw values, in declaration order, and every valuation source this build
+    /// writes (`Valuation.knownSources`; the `balance` prefix = the balance family, A2).
+    static var storedRawValues: [(String, [String])] {
+        [("AccountOwner", AccountOwner.allCases.map(\.rawValue)),
+         ("AccountType", AccountType.allCases.map(\.rawValue)),
+         ("FrequencyUnit", FrequencyUnit.allCases.map(\.rawValue)),
+         ("HoldingKind", HoldingKind.allCases.map(\.rawValue)),
+         ("InvestmentKind", InvestmentKind.allCases.map(\.rawValue)),
+         ("LoanKind", LoanKind.allCases.map(\.rawValue)),
+         ("PropertyKind", PropertyKind.allCases.map(\.rawValue)),
+         ("RecurrenceMode", RecurrenceMode.allCases.map(\.rawValue)),
+         ("TransactionType", TransactionType.allCases.map(\.rawValue)),
+         ("ValuationSource", Valuation.knownSources)]
     }
 
     func testStoredSchemaIsTheApprovedOne() throws {
@@ -112,6 +135,16 @@ final class SchemaTripwireTests: XCTestCase {
             let lines = released.split(separator: "\n").filter { !$0.hasPrefix("#") }
             XCTAssertGreaterThan(lines.count, 40, "\(version)/schema.txt lists the stored properties")
             for line in lines {
+                if line.hasPrefix("Enum ") {
+                    // A released raw value is never removed or renamed (appending a case is allowed;
+                    // the approved schema's own tripwire still asks for the generation bump).
+                    let parts = line.dropFirst("Enum ".count).components(separatedBy: ": ")
+                    let now = Self.storedRawValues.first { $0.0 == parts[0] }?.1 ?? []
+                    for raw in parts.count > 1 ? parts[1].components(separatedBy: ",") : [] {
+                        XCTAssertTrue(now.contains(raw), "\(version): released raw value \(parts[0]).\(raw) removed or renamed")
+                    }
+                    continue
+                }
                 XCTAssertTrue(current.contains(String(line)), "\(version): released stored property removed or changed: \(line)")
             }
         }

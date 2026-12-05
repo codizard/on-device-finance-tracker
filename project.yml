@@ -1,11 +1,11 @@
-# XcodeGen spec for My Private Tally.
+# XcodeGen spec for Finance Tracker.
 # On a Mac: `brew install xcodegen && xcodegen generate && open FinanceTracker.xcodeproj`
 # Sources are globbed directories, so adding/removing Swift files never touches a pbxproj.
 # Zero third-party dependencies: the only package is the local FinanceCore SwiftPM package.
 name: FinanceTracker
 
 options:
-  bundleIdPrefix: com.codizard
+  bundleIdPrefix: com.shash
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -49,13 +49,25 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: App/Sources
-    resources:
       - path: App/Resources
+      # WIDGET1: compiled into the app AND the widget extension (snapshot location, colour mapping).
+      - path: App/SharedWithWidget
+    # WIDGET1: the App Group the widget snapshot lives in (WidgetSnapshotFile; the store stays in the
+    # app's own Application Support). XcodeGen writes this file on `xcodegen generate`.
+    entitlements:
+      path: App/FinanceTracker.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.shash.financetracker
     info:
       # XcodeGen writes this file on `xcodegen generate`, merged with its default app keys.
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: My Private Tally
+        CFBundleDisplayName: Finance Tracker
+        # WIDGET1: the widgets' links (`financetracker://review`), handled in RootView.onOpenURL.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.shash.financetracker
+            CFBundleURLSchemes: [financetracker]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
@@ -65,7 +77,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # IMP-2 (I1b): "Open in…", the share sheet, AirDrop and Mail offer My Private Tally for CSV, TSV
+        # IMP-2 (I1b): "Open in…", the share sheet, AirDrop and Mail offer Finance Tracker for CSV, TSV
         # and plain text (viewer role, never the default app). A file from Files opens in place (read
         # once through its security scope, never copied); Mail / AirDrop copies land in Documents/Inbox
         # and are deleted right after reading (ImportInbox, IMP-3). No share extension (IMPORT.md OQ-11).
@@ -77,20 +89,58 @@ targets:
               - public.comma-separated-values-text
               - public.tab-separated-values-text
               - public.plain-text
+          # I3 (IMP-2, IMP-36): an Excel workbook, read by FinanceCore's own zip + XML reader.
+          - CFBundleTypeName: Excel workbook
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.openxmlformats.spreadsheetml.sheet
+          # I4 (IMP-2, IMP-44): bank downloads — OFX, Quicken's QFX ("Web Connect") and QIF — read by
+          # FinanceCore's own text readers. Their types are imported below (no system UTI exists).
+          - CFBundleTypeName: Bank download (OFX, QFX, QIF)
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.intuit.ofx
+              - com.intuit.qfx
+              - com.intuit.qif
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.intuit.ofx
+            UTTypeDescription: OFX bank download
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [ofx]
+              public.mime-type: [application/x-ofx, application/ofx]
+          - UTTypeIdentifier: com.intuit.qfx
+            UTTypeDescription: Quicken bank download (QFX)
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [qfx]
+              public.mime-type: [application/vnd.intu.qfx, application/x-qfx]
+          - UTTypeIdentifier: com.intuit.qif
+            UTTypeDescription: Quicken Interchange Format (QIF)
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [qif]
+              public.mime-type: [application/qif, application/x-qif]
         LSSupportsOpeningDocumentsInPlace: true
         NSCameraUsageDescription: >-
-          My Private Tally uses the camera to photograph receipts. Photos and the text read from
+          Finance Tracker uses the camera to photograph receipts. Photos and the text read from
           them are processed and stored only on this iPhone and never leave the device.
         NSPhotoLibraryUsageDescription: >-
-          My Private Tally lets you pick a receipt photo from your library. The image is copied
+          Finance Tracker lets you pick a receipt photo from your library. The image is copied
           into the app's private storage on this iPhone and never leaves the device.
+        # DESKTOP1 Open on Desktop: iOS asks once, the first time the user taps Start. No Bonjour
+        # (no NSBonjourServices), no background modes: the server runs only while its screen is open.
+        NSLocalNetworkUsageDescription: >-
+          Open on Desktop lets a browser on your computer, on the same Wi-Fi, show your Finance
+          Tracker data and add transactions while that screen is open. Nothing goes to the internet.
         NSFaceIDUsageDescription: >-
-          My Private Tally can use Face ID to lock the app. Face ID is handled by iOS; no
+          Finance Tracker can use Face ID to lock the app. Face ID is handled by iOS; no
           biometric or financial data ever leaves the device.
     settings:
       base:
-        CODE_SIGN_STYLE: Automatic
-        PRODUCT_BUNDLE_IDENTIFIER: com.codizard.financetracker
+        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker
         PRODUCT_NAME: FinanceTracker
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
@@ -101,6 +151,45 @@ targets:
     dependencies:
       - package: FinanceCore
         product: FinanceCore
+      # WIDGET1: embedded in the app's PlugIns folder.
+      - target: FinanceTrackerWidget
+
+  # WIDGET1: Home Screen (small / medium) and Lock Screen (circular / rectangular) widgets. Read-only:
+  # reads the one snapshot file the app writes into the App Group container; never opens the store,
+  # writes nothing, no network, no analytics (verify.sh checks App/Widget).
+  FinanceTrackerWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App/Widget/Sources
+      - path: App/SharedWithWidget
+    entitlements:
+      path: App/Widget/FinanceTrackerWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.shash.financetracker
+    info:
+      path: App/Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Finance Tracker
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker.widget
+        PRODUCT_NAME: FinanceTrackerWidget
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - package: FinanceCore
+        product: FinanceCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
 
   FinanceTrackerTests:
     type: bundle.unit-test
@@ -116,7 +205,7 @@ targets:
         product: FinanceCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.codizard.financetracker.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker.tests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/FinanceTracker.app/FinanceTracker
@@ -138,7 +227,7 @@ targets:
       - target: FinanceTracker
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.codizard.financetracker.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.shash.financetracker.uitests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         TEST_TARGET_NAME: FinanceTracker

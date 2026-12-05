@@ -23,7 +23,8 @@ public struct MerchantSuggestion: Hashable, Sendable {
 
 /// Merchant autocomplete + "remember last choice" from transaction history.
 ///
-/// Merchants are grouped case- and whitespace-insensitively ("Whole  Foods " == "whole foods").
+/// Merchants are grouped case- and whitespace-insensitively ("Whole  Foods " == "whole foods"), and
+/// regardless of apostrophe style and accents ("Joe’s Café" == "joe's cafe", `normalize`).
 /// Ranking is deterministic (relative to the newest transaction, never `Date()`):
 /// score = count + 10 / (1 + daysSinceLastUse / 30); ties broken by lastUsed, then name.
 public enum MerchantSuggester {
@@ -71,10 +72,22 @@ public enum MerchantSuggester {
         return group(transactions.filter { normalize($0.merchant) == key })[key]
     }
 
-    /// Lowercased, trimmed, inner whitespace collapsed to single spaces.
+    /// The merchant match key: lowercased, trimmed, inner whitespace collapsed to single spaces, and
+    /// folded so the same name typed on another keyboard matches — every apostrophe (’ ‘ ʼ ´ ` ′) is
+    /// `'` ("Joe’s" = "Joe's") and accents are dropped ("Café" = "Cafe"). Used by suggestions (chips),
+    /// last choice and `DuplicateFinder`. Import account / group keys use `caseKey` (unchanged since I1).
     static func normalize(_ s: String) -> String {
+        let folded = caseKey(s).folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+        return String(folded.map { apostrophes.contains($0) ? "'" : $0 })
+    }
+
+    /// Lowercased, trimmed, inner whitespace collapsed to single spaces (the key before the A2-era
+    /// folding; import file-account and unpaired-group keys keep it so a plan reads as before).
+    static func caseKey(_ s: String) -> String {
         collapse(s).lowercased()
     }
+
+    private static let apostrophes: Set<Character> = ["\u{2019}", "\u{2018}", "\u{02BC}", "\u{00B4}", "`", "\u{2032}"]
 
     static func collapse(_ s: String) -> String {
         s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")

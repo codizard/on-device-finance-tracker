@@ -22,6 +22,9 @@ enum Theme {
     static let warningFill = Color(uiColor: .themeFill(ThemePalette.warning))
     static let infoFill = Color(uiColor: .themeFill(ThemePalette.info))
 
+    /// Inside a hollow chart point (a derived balance, ACC-8): the grouped list row's background.
+    static let chartPointFill = Color(uiColor: .secondarySystemGroupedBackground)
+
     static func accent(_ choice: AccentChoice) -> Color { Color(uiColor: .theme(ThemePalette.accent(choice))) }
     static func accentFill(_ choice: AccentChoice) -> Color { Color(uiColor: .themeFill(ThemePalette.accent(choice))) }
 
@@ -61,25 +64,8 @@ enum Theme {
     }
 }
 
-extension UIColor {
-    convenience init(financeHex hex: String) {
-        let (r, g, b) = Contrast.rgb(hex) ?? (0.56, 0.56, 0.58)
-        self.init(red: r, green: g, blue: b, alpha: 1)
-    }
-
-    /// A text colour that follows Light/Dark and Increase Contrast.
-    static func theme(_ color: ThemeColor) -> UIColor {
-        UIColor { traits in
-            UIColor(financeHex: color.hex(dark: traits.userInterfaceStyle == .dark,
-                                          increasedContrast: traits.accessibilityContrast == .high))
-        }
-    }
-
-    /// A fill under a white glyph: the Light value in every appearance (IC Light with Increase Contrast).
-    static func themeFill(_ color: ThemeColor) -> UIColor {
-        UIColor { traits in UIColor(financeHex: color.fillHex(increasedContrast: traits.accessibilityContrast == .high)) }
-    }
-}
+// `UIColor(financeHex:)`, `.theme(_:)` and `.themeFill(_:)` live in App/SharedWithWidget/ThemeColors.swift
+// (compiled into the app and the widget extension, WIDGET1).
 
 private struct AccentChoiceKey: EnvironmentKey {
     static let defaultValue: AccentChoice = .green

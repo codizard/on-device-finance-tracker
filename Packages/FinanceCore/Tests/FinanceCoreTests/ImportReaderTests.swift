@@ -50,17 +50,19 @@ final class ImportReaderTests: XCTestCase {
 
     /// §6.3: Excel, Numbers, PDF, a backup, binary, empty — each with its own message.
     func testRefusalsByKind() {
-        XCTAssertEqual(ImportReader.refusal(fileName: "Budget.xlsx", byteCount: 10), .excel)
+        // I3: `.xlsx` is read (IMP-36); the old binary `.xls` is refused.
+        XCTAssertNil(ImportReader.refusal(fileName: "Budget.xlsx", byteCount: 10))
+        XCTAssertEqual(ImportReader.refusal(fileName: "Budget.xls", byteCount: 10), .excel)
         XCTAssertEqual(ImportReader.refusal(fileName: "Budget.numbers", isDirectory: true, byteCount: nil), .numbers)
         XCTAssertEqual(ImportReader.refusal(fileName: "Statement.PDF", byteCount: 10), .pdf)
         XCTAssertEqual(ImportReader.refusal(fileName: "FinanceTrackerBackup-2026-10-01", isDirectory: true, byteCount: nil), .backup)
-        XCTAssertEqual(refusal(ImportReader.read(Data([0x50, 0x4B, 0x03, 0x04, 1, 2]), fileName: "download.csv")), .excel)
+        XCTAssertEqual(refusal(ImportReader.read(Data([0x50, 0x4B, 0x03, 0x04, 1, 2]), fileName: "download.csv")), .workbookUnreadable)
         XCTAssertEqual(refusal(ImportReader.read(Data("%PDF-1.7 ...".utf8), fileName: "stmt.csv")), .pdf)
         XCTAssertEqual(refusal(ImportReader.read(Data(#"{"accounts":[],"schemaVersion":4}"#.utf8), fileName: "x.json")), .backup)
         XCTAssertEqual(refusal(ImportReader.read(Data([0x41, 0x00, 0x42, 0x00, 0x0A]), fileName: "x.csv")), .notText)
         XCTAssertEqual(refusal(ImportReader.read(Data("\n\n  \n".utf8), fileName: "x.csv")), .empty)
         XCTAssertEqual(refusal(ImportReader.read(Data(), fileName: "x.csv")), .empty)
-        for r in [ImportRefusal.tooLarge, .tooManyRows, .empty, .excel, .numbers, .pdf, .backup, .notText] {
+        for r in [ImportRefusal.tooLarge, .tooManyRows, .empty, .excel, .workbookUnreadable, .numbers, .pdf, .backup, .notText] {
             XCTAssertFalse(r.message.isEmpty)
         }
         XCTAssertTrue(ImportRefusal.tooLarge.message.contains("20 MB"))
@@ -135,8 +137,8 @@ final class ImportDetectorTests: XCTestCase {
             return XCTFail("refused")
         }
         XCTAssertEqual(r.decision, .use(.transactions(.mint)))
-        guard case .failure(.excel) = ImportDetector.detect(data: Data("a,b".utf8), fileName: "Budget.xlsx") else {
-            return XCTFail("xlsx must be refused with the Excel message")
+        guard case .failure(.workbookUnreadable) = ImportDetector.detect(data: Data([0x50, 0x4B, 0x03, 0x04, 9]), fileName: "Budget.xlsx") else {
+            return XCTFail("a damaged xlsx is refused calmly (I3)")
         }
     }
 }

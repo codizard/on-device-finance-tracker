@@ -209,10 +209,137 @@ final class ValuesImportServiceTests: XCTestCase {
         XCTAssertEqual(c.updates.first?.accountId, brokerage.id)
     }
 
+    /// Backlog 7 (2026-11-08): a SAMPLE value the file has with the same value becomes yours on Import —
+    /// only its `isSample` flag changes (value, day, note, source, dates stay); a user's equal value is
+    /// untouched; every other record is as the plan says. Clear sample data then keeps it, and backups /
+    /// exports include it. A forged adopt of a value that isn't a sample value is refused, writing nothing.
+    func testEqualSampleValueBecomesYoursByItsFlagOnly() throws {
+        let (context, brokerage, _) = try store()
+        // A sample value on Jul 31 = 80: the file's "2026-07-31,Brokerage,80" is already there.
+        let sample = ValuationRecord(accountId: brokerage.id, date: day(2026, 7, 31), value: 80, note: "sample note",
+                                     createdAt: day(2026, 8, 1), updatedAt: day(2026, 8, 1))
+        sample.isSample = true
+        context.insert(sample)
+        try context.save()
+        let before = try StoreSnapshot.take(context)
+        let plan = try preview(context)
+        let sampleIds = Set(try values(context).filter(\.isSample).map(\.id))
+        XCTAssertTrue(plan.summary(skippedNewAccounts: [], sampleIds: sampleIds).contains("2 already there (1 sample value becomes yours)"),
+                      plan.summary(skippedNewAccounts: [], sampleIds: sampleIds))
+        let c = plan.changes(useFileFor: [], sampleIds: sampleIds, accounts: try context.fetch(FetchDescriptor<AccountRecord>()).toDomain(),
+                             calendar: calendar, now: day(2026, 10, 15, 15))
+        XCTAssertEqual(c.adopt, [sample.id])
+        let summary = try ValuesImportService.apply(c, context: context, calendar: calendar)
+        XCTAssertEqual(summary.resultLine, "Added 1 value (1 new account). 1 sample value is yours now (the file has it too).")
+        let after = try StoreSnapshot.take(ModelContext(context.container))
+        let added: [String: Set<String>] = ["accounts": Set(c.newAccounts.map(\.id.uuidString)),
+                                            "valuations": Set(c.inserts.map(\.id.uuidString))]
+        for (entity, rows) in before {
+            let now = after[entity] ?? [:]
+            XCTAssertEqual(Set(now.keys).subtracting(rows.keys), added[entity] ?? [], entity)
+            XCTAssertEqual(Set(rows.keys).subtracting(now.keys), [], "\(entity): nothing removed")
+            for (id, fields) in rows {
+                let diff = Set(fields.keys.filter { fields[$0] != now[id]?[$0] })
+                XCTAssertEqual(diff, entity == "valuations" && id == sample.id.uuidString ? ["isSample"] : [], "\(entity) \(id)")
+            }
+        }
+        // Clear sample data keeps it; the values export (backups' scope) has it.
+        try SampleDataService.clear(context: context)
+        XCTAssertNotNil(try values(context).first { $0.id == sample.id && !$0.isSample })
+        XCTAssertTrue(try ValuesImportService.valuesCSV(context: context, calendar: calendar).contains("2026-07-31,Brokerage,80,sample note"))
+
+        // A forged adopt (a value of yours, not a sample) is refused and writes nothing.
+        let mine = try XCTUnwrap(try values(context).first { $0.note == "mine" })
+        let snapshot = try StoreSnapshot.take(context)
+        XCTAssertThrowsError(try ValuesImportService.apply(.init(newAccounts: [], inserts: [], updates: [], adopt: [mine.id]),
+                                                           context: context, calendar: calendar))
+        context.rollback()
+        XCTAssertEqual(try StoreSnapshot.take(ModelContext(context.container)), snapshot)
+    }
+
     // MARK: - Round trip and exports
 
     /// PORT-P2-24 through the app: export → import into a store with the same accounts and no values
     /// recreates every value (day, account, value, note).
+    /// ACC-GR-13 / -16 (A2): a values import compares only with values. A balance update of the same
+    /// account and day (an account whose type changed) is never "already there", never a difference,
+    /// never replaced: the import adds a value next to it and the update stays byte-identical.
+    func testValuesImportNeverTouchesBalanceUpdates() throws {
+        let (context, brokerage, _) = try store()
+        let update = ValuationRecord(accountId: brokerage.id, date: day(2026, 7, 31), value: 80, note: "bank said",
+                                     sourceRaw: Valuation.balanceSource, createdAt: day(2026, 8, 1), updatedAt: day(2026, 8, 2))
+        context.insert(update)
+        try context.save()
+        let row = { try StoreSnapshot.take(ModelContext(context.container))["valuations"]?[update.id.uuidString] }
+        let before = try row()
+        let plan = try preview(context)
+        // The file's Jul 31 = 80 for Brokerage: equal to the update, but the update is no value.
+        XCTAssertEqual(plan.summary, "2 to add · 1 already there · 1 differs from yours")
+        XCTAssertTrue(plan.differences.allSatisfy { $0.existing.id != update.id })
+        let c = try changes(plan, context, useFile: Set(plan.differences.map(\.line)))
+        XCTAssertFalse(c.updates.contains { $0.id == update.id })
+        try ValuesImportService.apply(c, context: context, calendar: calendar)
+        XCTAssertEqual(try row(), before, "the balance update is byte-identical")
+        let jul31 = try values(context).filter { $0.accountId == brokerage.id && calendar.isDate($0.date, inSameDayAs: day(2026, 7, 31)) }
+        XCTAssertEqual(Set(jul31.map(\.sourceRaw)), ["balance", "valuesFile"], "a value added next to it")
+    }
+
+    /// ACC-18 / ACC-GR-17: the values export leaves balance updates out and says so; export → import
+    /// on an empty store recreates exactly the values (record sets equal), never a balance update.
+    func testValuesExportLeavesOutBalanceUpdatesAndRoundTrips() throws {
+        let (context, brokerage, _) = try store()
+        let checking = try XCTUnwrap(try context.fetch(FetchDescriptor<AccountRecord>()).first { $0.name == "Checking" })
+        try ValuationService.record([.init(accountId: checking.id, value: dec("-42.10"))], day: day(2026, 10, 1),
+                                    context: context, calendar: calendar, now: day(2026, 10, 15))
+        let export = try ValuesImportService.valuesExport(context: context, calendar: calendar)
+        XCTAssertFalse(export.csv.contains("Checking"), export.csv)
+        XCTAssertFalse(export.csv.contains("-42.1"))
+        let valueCount = try values(context).filter { !$0.isSample && $0.sourceRaw != "balance" }.count
+        XCTAssertEqual(export.resultLine, "Exported \(valueCount) values. 1 balance update is in Export balances.")
+        // Round trip into a store with the same accounts and no points.
+        let target = try makeContext()
+        for a in try context.fetch(FetchDescriptor<AccountRecord>()) {
+            target.insert(AccountRecord(id: a.id, name: a.name, typeRaw: a.typeRaw, openingBalance: a.openingBalance,
+                                        sortOrder: a.sortOrder, createdAt: a.createdAt, ownerRaw: a.ownerRaw,
+                                        investmentKindRaw: a.investmentKindRaw))
+        }
+        try target.save()
+        let plan = try preview(target, text: export.csv)
+        try ValuesImportService.apply(try changes(plan, target), context: target, calendar: calendar)
+        func key(_ r: ValuationRecord) -> String { "\(r.accountId)|\(calendar.startOfDay(for: r.date))|\(r.value)|\(r.note)" }
+        XCTAssertEqual(Set(try values(target).map(key)),
+                       Set(try values(context).filter { !$0.isSample && $0.sourceRaw != "balance" }.map(key)))
+        XCTAssertFalse(try values(target).contains { $0.sourceRaw == "balance" })
+        _ = brokerage
+    }
+
+    /// A2 follow-up: the balances export has every non-sample balance update (typed and from a
+    /// screenshot, archived accounts too), no values, and writes nothing.
+    func testBalancesExportHasOnlyTheUsersBalanceUpdatesAndWritesNothing() throws {
+        let (context, _, _) = try store()
+        let checking = try XCTUnwrap(try context.fetch(FetchDescriptor<AccountRecord>()).first { $0.name == "Checking" })
+        let card = AccountRecord(name: "Old Card", typeRaw: "creditCard", openingBalance: 0)
+        card.isArchived = true
+        context.insert(card)
+        context.insert(ValuationRecord(accountId: checking.id, date: day(2026, 10, 1), value: dec("-42.10"), sourceRaw: "balance"))
+        context.insert(ValuationRecord(accountId: card.id, date: day(2026, 10, 2), value: dec("-803.10"), note: "statement",
+                                       sourceRaw: "balanceScreenshot"))
+        let sample = ValuationRecord(accountId: checking.id, date: day(2026, 9, 1), value: 5, sourceRaw: "balance")
+        sample.isSample = true
+        context.insert(sample)
+        try context.save()
+        let before = try values(context).map { "\($0.id)|\($0.value)|\($0.updatedAt)" }.sorted()
+
+        let export = try ValuesImportService.balancesExport(context: context, calendar: calendar)
+        XCTAssertEqual(CSVCodec.decode(export.csv), [BalancesCSV.header,
+                                                     ["2026-10-01", "Checking", "-42.1", "balance", ""],
+                                                     ["2026-10-02", "Old Card", "-803.1", "balanceScreenshot", "statement"]])
+        XCTAssertEqual(export.resultLine, "Exported 2 balance updates.")
+        XCTAssertFalse(context.hasChanges)
+        XCTAssertEqual(try values(context).map { "\($0.id)|\($0.value)|\($0.updatedAt)" }.sorted(), before)
+        XCTAssertEqual(ValuesImportService.balancesFileName(day(2026, 10, 2)), "finance-balances-2026-10-02.csv")
+    }
+
     func testValuesExportImportRoundTripThroughTheStore() throws {
         let (source, _, _) = try store()
         let csv = try ValuesImportService.valuesCSV(context: source, calendar: calendar)

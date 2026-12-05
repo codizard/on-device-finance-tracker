@@ -1,0 +1,12 @@
+Description,,Summary Amt.
+Beginning balance as of 09/01/2025,,"1,000.00"
+Total credits,,"2,500.00"
+Total debits,,"-1,154.32"
+Ending balance as of 09/30/2025,,"2,345.68"
+
+Date,Description,Amount,Running Bal.
+09/01/2025,Beginning balance as of 09/01/2025,,"1,000.00"
+09/02/2025,"TRADER JOE S #555 09/01 PURCHASE SAN JOSE CA","-54.32","945.68"
+09/15/2025,"ACME CORP DES:PAYROLL ID:XXXXX12345","2,500.00","3,445.68"
+09/20/2025,"Online Banking transfer to SAV 9876 Confirmation# 1234567890","-500.00","2,945.68"
+09/25/2025,"CHASE CREDIT CRD DES:AUTOPAY ID:XXXXX","-600.00","2,345.68"

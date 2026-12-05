@@ -86,10 +86,14 @@ final class ImportParserTests: XCTestCase {
             ("+3", "3"), ("€ 5,00", nil), ("€5.10", "5.1"), ("USD 7.25", "7.25"), ("12.00 USD", "12"),
             ("0.1", "0.1"), ("0.2", "0.2"), ("n/a", nil), ("", nil), ("1.2.3", nil), ("$-12", "-12"),
             ("0.30000000000000004", "0.30000000000000004"),
+            // A decimal comma read with the point mark is no number (never 1.23456 or 123456).
+            ("1.234,56", nil), ("12.345,6", nil),
         ]
         for (text, expected) in table {
             XCTAssertEqual(ImportParser.amount(text).map { "\($0)" }, expected, text)
         }
+        XCTAssertEqual(ImportNumbers.valueCell("1.234,56", mark: .point), .invalid("Not a number: '1.234,56'"))
+        XCTAssertEqual(ImportNumbers.amount("1.234,56", mark: .comma), F.dec("1234.56"))
         // 0.1 + 0.2 is exactly 0.3 (no Double anywhere).
         XCTAssertEqual(ImportParser.amount("0.1")! + ImportParser.amount("0.2")!, F.dec("0.3"))
         let r = F.parse("""

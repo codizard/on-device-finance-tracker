@@ -47,31 +47,31 @@ final class RecurringTests: FinanceUITestCase {
     func testNewIncomeRuleSuggestsSalary() {
         launch()
         openNewRecurring()
-        XCTAssertTrue(wait(id("recurring.category")).label.contains("None"), id("recurring.category").label)
+        waitLabel(wait(id("recurring.category")), contains: "None")
         app.buttons["Income"].tap()
-        XCTAssertTrue(id("recurring.category").label.contains("Salary"), id("recurring.category").label)
+        waitLabel(id("recurring.category"), contains: "Salary")
         XCTAssertTrue(wait(id("recurring.suggestedCategory")).exists)
         snap("03-income-rule-salary")
         app.buttons["Expense"].tap()
-        XCTAssertTrue(id("recurring.category").label.contains("None"), id("recurring.category").label)
-        XCTAssertFalse(id("recurring.suggestedCategory").exists)
+        waitLabel(id("recurring.category"), contains: "None")
+        waitGone(id("recurring.suggestedCategory"))
 
         // The user's pick is kept across type changes.
         app.buttons["Income"].tap()
         id("recurring.category").tap()
         wait(app.buttons.containing(NSPredicate(format: "label ENDSWITH %@", "Other Income")).firstMatch).tap()
-        XCTAssertTrue(id("recurring.category").label.contains("Other Income"), id("recurring.category").label)
-        XCTAssertFalse(id("recurring.suggestedCategory").exists)
+        waitLabel(id("recurring.category"), contains: "Other Income")
+        waitGone(id("recurring.suggestedCategory"))
         app.buttons["Expense"].tap()
         app.buttons["Income"].tap()
-        XCTAssertTrue(id("recurring.category").label.contains("Other Income"), id("recurring.category").label)
+        waitLabel(id("recurring.category"), contains: "Other Income")
 
         // An explicit "None" is a pick too.
         id("recurring.category").tap()
         wait(app.buttons["None"]).tap()
         app.buttons["Expense"].tap()
         app.buttons["Income"].tap()
-        XCTAssertTrue(id("recurring.category").label.contains("None"), id("recurring.category").label)
+        waitLabel(id("recurring.category"), contains: "None")
     }
 
     /// The payer's income history wins over the default; a payer the user only shops at (a refund)
@@ -80,18 +80,19 @@ final class RecurringTests: FinanceUITestCase {
         launch(sampleData: true)
         openNewRecurring()
         app.buttons["Income"].tap()
-        XCTAssertTrue(wait(id("recurring.category")).label.contains("Salary"), id("recurring.category").label)
+        waitLabel(wait(id("recurring.category")), contains: "Salary")
         XCTAssertTrue(wait(id("recurring.suggestedCategory")).label.hasPrefix("Suggested for income"))
         let merchant = app.textFields["Merchant (optional)"]
         // The sample payroll payer has Salary history: the footer says so.
-        merchant.tap()
-        merchant.typeText("Acme Corp Payroll")
-        XCTAssertTrue(id("recurring.category").label.contains("Salary"), id("recurring.category").label)
-        XCTAssertEqual(wait(id("recurring.suggestedCategory")).label, "Last used for this payer.")
+        typeVerified("Acme Corp Payroll", into: merchant)
+        waitLabel(id("recurring.category"), contains: "Salary")
+        // The footer already exists ("Suggested for income …") before the payer is typed: wait for its
+        // text to change, not for it to exist (without animations the read came before the update).
+        waitLabel(id("recurring.suggestedCategory"), equals: "Last used for this payer.")
         merchant.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 17))
         merchant.typeText("Costco")
-        XCTAssertTrue(id("recurring.category").label.contains("None"), id("recurring.category").label)
-        XCTAssertFalse(id("recurring.suggestedCategory").exists)
+        waitLabel(id("recurring.category"), contains: "None")
+        waitGone(id("recurring.suggestedCategory"))
     }
 
     /// Two different days are required; the same day twice can't be saved.

@@ -4,8 +4,15 @@ import FinanceCore
 
 // Shown inside a NavigationStack owned by RootView — do not add another NavigationStack here.
 struct SettingsView: View {
+    /// From the Dashboard's backup line: open scrolled to Automatic Backup (S-N9).
+    var scrollToAutoBackup = false
     @Environment(\.modelContext) private var context
-    @Query(sort: \AppSettingsRecord.createdAt) private var settingsRows: [AppSettingsRecord]
+    // The three settings fields read @State, loaded in refresh(), and write the record only on a user
+    // edit. Reading a @Query from these bindings crashed (AttributeGraph precondition in
+    // `settingsRows.getter`) when a keystroke's save updated the query during the graph update.
+    @State private var currencyCode = Money.defaultCurrencyCode
+    @State private var partnerName = ""
+    @State private var appLockOn = false
 
     @State private var counts = BackupService.RecordCounts()
     @State private var lockAvailable = AppLock.isAvailable
@@ -17,6 +24,10 @@ struct SettingsView: View {
     @State private var showClearSample = false
     @AppStorage(Theme.appearanceKey) private var appearanceRaw: String?
     @AppStorage(Theme.accentKey) private var accentRaw: String?
+    @ObservedObject private var autoBackup = AutoBackupModel.shared
+    @StateObject private var autoBackupUI = AutoBackupPresentation()
+    /// AB2 (B8): the pinned before-erase backup, its progress and "Erase anyway?".
+    @StateObject private var eraseFlow = BeforeChangeFlow()
 
     /// Common ISO 4217 codes; the locale's and the current selection are added if missing.
     /// Shared with onboarding's currency step.
@@ -25,11 +36,7 @@ struct SettingsView: View {
         "SEK", "NOK", "DKK", "MXN", "BRL", "SGD", "HKD", "KRW", "ZAR", "AED",
     ]
 
-    private var currentCurrency: String {
-        settingsRows.first?.currencyCode ?? Money.defaultCurrencyCode
-    }
-
-    private var currencyOptions: [String] { Self.currencyOptions(including: currentCurrency) }
+    private var currencyOptions: [String] { Self.currencyOptions(including: currencyCode) }
 
     static func currencyOptions(including current: String) -> [String] {
         var codes = commonCurrencies
@@ -89,6 +96,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         Form {
             Section {
                 TintedMenuPicker(title: "Currency", selection: currencyBinding, options: currencyOptions,
@@ -124,6 +132,39 @@ struct SettingsView: View {
                     Text("Locks the app when you leave it and hides its contents in the app switcher.")
                 }
             }
+
+            // NOTIFY1: local reminders (bills due, budget heads-up, To review). Off until turned on.
+            Section {
+                NavigationLink(value: MoreRoute.reminders) {
+                    Label("Reminders", systemImage: "bell")
+                }
+                .accessibilityIdentifier("settings.reminders")
+            } footer: {
+                Text("Notifications on this iPhone for bills due and budgets running out. Off until you turn them on.")
+            }
+
+            // ALERT1: the automations' opt-in and setup guide.
+            Section {
+                NavigationLink(value: MoreRoute.bankAlerts) {
+                    Label("Bank Alerts", systemImage: "text.bubble")
+                }
+                .accessibilityIdentifier("settings.bankAlerts")
+            } footer: {
+                Text("Add transactions from your bank's texts, Apple Pay and pasted alerts to To review.")
+            }
+
+            // DESKTOP1: a paired browser on the same Wi-Fi, only while that screen is open.
+            Section {
+                NavigationLink(value: MoreRoute.desktop) {
+                    Label("Open on Desktop", systemImage: "desktopcomputer")
+                }
+                .accessibilityIdentifier("settings.desktop")
+            } footer: {
+                Text("View your data and add transactions in a browser on your computer, over your Wi-Fi. Off until you start it.")
+            }
+
+            // Automatic backup (AB-1): above "Your data".
+            AutoBackupSection(ui: autoBackupUI)
 
             Section("Your data") {
                 LabeledContent("Transactions", value: "\(counts.transactions)")
@@ -164,15 +205,16 @@ struct SettingsView: View {
 
             Section("Privacy") {
                 privacyRow("No account", "You never sign up or sign in.", "person.crop.circle.badge.xmark")
-                privacyRow("No network", "The app never connects to the internet.", "wifi.slash")
+                // DESKTOP1: the one local-network exception, in the same row.
+                privacyRow("No internet", AutoBackupText.privacyNetworkDetail(enabled: autoBackup.enabled, location: autoBackup.location)
+                           + " Open on Desktop uses only your Wi-Fi, only while its screen is open.",
+                           "wifi.slash")
                 privacyRow("No analytics", "No tracking, ads or usage data of any kind.", "chart.bar.xaxis")
-                privacyRow("Stays on this iPhone", "Your data and receipts are stored only on this device.",
-                           "iphone")
+                privacyRow("Stays on this iPhone", AutoBackupText.privacyStaysDetail(enabled: autoBackup.enabled), "iphone")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("settings.privacyStays")
                 privacyRow("Export anytime", "Take a CSV or a full backup whenever you like.",
                            "square.and.arrow.up")
-                Link(destination: URL(string: "https://codizard.github.io/finance-tracker-privacy/")!) {
-                    Label("Read the full privacy policy", systemImage: "hand.raised")
-                }
             }
 
             Section("About") {
@@ -183,19 +225,44 @@ struct SettingsView: View {
                 Button("Erase all data", role: .destructive) { showEraseStep1 = true }
             } footer: {
                 Text("Deletes every transaction, account, category, budget, recurring rule and receipt photo, "
-                     + "then restores the default categories. Make a backup first if you might want it back.")
+                     + "then restores the default categories. Make a backup first if you might want it back. "
+                     + "Backups in your backup folder are not deleted.")
             }
         }
+        .onAppear {
+            guard scrollToAutoBackup else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo(AutoBackupSection.anchor, anchor: .top) }
+        }
+        .beforeChangeBackup(eraseFlow, erase: true)
+        }
         .navigationTitle("Settings")
+        .navigationDestination(for: AutoBackupListRoute.self) { _ in AutoBackupListView() }
+        .autoBackupPresentations(autoBackupUI)
+        .onReceive(autoBackupUI.$alert.compactMap { $0 }) { message in
+            autoBackupUI.alert = nil
+            alert = message
+        }
         .onAppear { refresh() }
         .confirmationDialog("Erase all data?", isPresented: $showEraseStep1, titleVisibility: .visible) {
             Button("Erase all data", role: .destructive) { showEraseStep2 = true }
+            if !autoBackup.protectsChanges {
+                // N7: automatic backup off → the manual save sheet first, then this question again.
+                Button(AutoBackupText.backUpFirstButton) {
+                    eraseFlow.exportManual(context: context) { showEraseStep1 = true }
+                }
+                .accessibilityIdentifier("settings.eraseBackUpFirst")
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently deletes everything in My Private Tally on this iPhone.")
+            Text(autoBackup.protectsChanges
+                 ? "This permanently deletes everything in Finance Tracker on this iPhone. A backup of it is saved to your backup folder first."
+                 : "This permanently deletes everything in Finance Tracker on this iPhone.")
         }
         .alert("Are you absolutely sure?", isPresented: $showEraseStep2) {
-            Button("Erase everything", role: .destructive) { eraseAll() }
+            Button("Erase everything", role: .destructive) {
+                // AB2 (B8): a pinned backup of the current data first, then the erase.
+                eraseFlow.run(.beforeErase, container: context.container) { hold in eraseAll(hold: hold) }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("\(counts.transactions) transactions and all receipts will be deleted. This can't be undone.")
@@ -215,8 +282,9 @@ struct SettingsView: View {
 
     private var currencyBinding: Binding<String> {
         Binding(
-            get: { currentCurrency },
+            get: { currencyCode },
             set: { code in
+                currencyCode = code
                 let settings = AppSettingsRecord.fetchOrCreate(in: context)
                 settings.currencyCode = code
                 save()
@@ -227,8 +295,9 @@ struct SettingsView: View {
 
     private var partnerNameBinding: Binding<String> {
         Binding(
-            get: { settingsRows.first?.partnerName ?? "" },
+            get: { partnerName },
             set: { name in
+                partnerName = name
                 AppSettingsRecord.fetchOrCreate(in: context).partnerName = name
                 save()
             }
@@ -237,22 +306,30 @@ struct SettingsView: View {
 
     private var appLockBinding: Binding<Bool> {
         Binding(
-            get: { settingsRows.first?.appLockEnabled ?? false },
+            get: { appLockOn },
             set: { enabled in
                 if enabled {
                     // Turning the lock on must prove the user can unlock, or they could lock themselves out.
                     isAuthenticating = true
                     Task { @MainActor in
-                        let ok = await AppLock.authenticate(reason: "Turn on App Lock for My Private Tally")
+                        let ok = await AppLock.authenticate(reason: "Turn on App Lock for Finance Tracker")
                         isAuthenticating = false
                         if ok {
+                            appLockOn = true
                             AppSettingsRecord.fetchOrCreate(in: context).appLockEnabled = true
                             save()
+                            // WIDGET1: the widgets drop every amount at once, not after the debounce.
+                            WidgetSnapshotService.shared.refreshNow()
+                            // NOTIFY1: pending reminders switch to the generic text at once.
+                            ReminderService.shared.rebuildNow()
                         }
                     }
                 } else {
+                    appLockOn = false
                     AppSettingsRecord.fetchOrCreate(in: context).appLockEnabled = false
                     save()
+                    WidgetSnapshotService.shared.refreshNow()
+                    ReminderService.shared.rebuildNow()
                 }
             }
         )
@@ -264,8 +341,14 @@ struct SettingsView: View {
         counts = BackupService.recordCounts(context: context)
         lockAvailable = AppLock.isAvailable
         hasSampleData = SampleDataService.hasSampleData(context: context)
-        // Keep the display-currency mirror in step with the stored setting.
-        if let code = settingsRows.first?.currencyCode {
+        // Read only (never creates the settings row). Keep the display-currency mirror in step.
+        var descriptor = FetchDescriptor<AppSettingsRecord>(sortBy: [SortDescriptor(\.createdAt)])
+        descriptor.fetchLimit = 1
+        let settings = (try? context.fetch(descriptor))?.first
+        currencyCode = settings?.currencyCode ?? Money.defaultCurrencyCode
+        partnerName = settings?.partnerName ?? ""
+        appLockOn = settings?.appLockEnabled ?? false
+        if let code = settings?.currencyCode {
             Money.setPreferredCurrencyCode(code)
         }
     }
@@ -275,6 +358,7 @@ struct SettingsView: View {
             try context.save()
         } catch {
             context.rollback()
+            refresh()  // the fields show the stored values again
             alert = AlertMessage(title: "Couldn't save setting", message: error.localizedDescription)
         }
     }
@@ -294,6 +378,7 @@ struct SettingsView: View {
     private func clearSampleData() {
         do {
             try SampleDataService.clear(context: context)
+            WidgetSnapshotService.shared.refreshNow() // WIDGET1: no sample numbers left on the widget
             refresh()
             alert = AlertMessage(title: "Sample data cleared", message: "Only your own data is left.")
         } catch {
@@ -302,11 +387,14 @@ struct SettingsView: View {
         }
     }
 
-    private func eraseAll() {
+    private func eraseAll(hold: DataOperationGate.Hold?) {
         do {
-            try BackupService.eraseAllData(context: context)
+            try BackupService.eraseAllData(context: context, hold: hold)
+            // ALERT1: the alert log and learned accounts name records and accounts that are gone.
+            BankAlertService.forgetAll()
+            WidgetSnapshotService.shared.refreshNow() // WIDGET1: the widget forgets the erased numbers
             refresh()
-            alert = AlertMessage(title: "All data erased", message: "My Private Tally is back to a fresh start.")
+            alert = AlertMessage(title: "All data erased", message: "Finance Tracker is back to a fresh start.")
         } catch {
             refresh()
             alert = AlertMessage(title: "Erase failed", message: error.localizedDescription)

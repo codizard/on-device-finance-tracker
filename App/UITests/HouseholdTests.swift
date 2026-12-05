@@ -50,7 +50,8 @@ final class HouseholdTests: FinanceUITestCase {
         XCTAssertEqual(id("household.filter").label, "Showing Sam", "filter names whose data is shown")
 
         // The accounts card lists only Sam's accounts (and says so).
-        let header = app.staticTexts["ACCOUNTS · SAM"]
+        // F1: the header counts the accounts in view.
+        let header = app.staticTexts["ACCOUNTS · SAM (1)"]
         for _ in 0..<4 where !header.exists { app.swipeUp() }
         XCTAssertTrue(header.exists, "accounts header names the person")
         // Rows of that section are loaded (Sam's card is there), and mine are not among them.

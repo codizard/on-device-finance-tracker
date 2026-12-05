@@ -18,7 +18,9 @@ struct OCRService {
         }
     }
 
-    static func recognizeText(in image: UIImage) async throws -> [String] {
+    /// `minimumConfidence`: text Vision is less sure of is left out (balance screenshots, A4: 0.5;
+    /// receipts keep everything).
+    static func recognizeText(in image: UIImage, minimumConfidence: Float = 0) async throws -> [String] {
         guard let cgImage = image.cgImage else { throw OCRError.unsupportedImage }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
 
@@ -33,7 +35,8 @@ struct OCRService {
                 do {
                     try handler.perform([request])
                     let items: [TextItem] = (request.results ?? []).compactMap { observation in
-                        guard let best = observation.topCandidates(1).first else { return nil }
+                        guard let best = observation.topCandidates(1).first,
+                              best.confidence >= minimumConfidence else { return nil }
                         let text = best.string.trimmingCharacters(in: .whitespacesAndNewlines)
                         return text.isEmpty ? nil : TextItem(text: text, box: observation.boundingBox)
                     }

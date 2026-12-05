@@ -48,7 +48,7 @@ public enum Frequency: Codable, Hashable, Sendable {
     }
 }
 
-public enum RecurrenceMode: String, Codable, Hashable, Sendable {
+public enum RecurrenceMode: String, Codable, Hashable, Sendable, CaseIterable {
     /// Transactions are created automatically when due.
     case autoCreate
     /// Only surfaced as a reminder; nothing is created.

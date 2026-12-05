@@ -107,6 +107,33 @@ final class ImportUndoPlanTests: XCTestCase {
         XCTAssertEqual(ImportUndoPlan.make(record: f.record, store: f.store)?.deleteCategoryIds, [f.category.id, child.id])
     }
 
+    /// A3 (Guardrails review, ACC-19): a created account whose bank name the user set after the import
+    /// is CHANGED — Undo keeps it (and says so). Negative control in the same test: the same account
+    /// with no institution, as the import wrote it, goes. A record written before A3 (no
+    /// `institution` key) reads as "" and follows the same rule.
+    func testCreatedAccountWhoseInstitutionWasSetIsKept() throws {
+        var f = fixture()
+        f.store.accounts[0].institution = "Chase"
+        let kept = try XCTUnwrap(ImportUndoPlan.make(record: f.record, store: f.store))
+        XCTAssertEqual(kept.deleteAccountIds, [], "the bank name was typed after the import: kept")
+        XCTAssertEqual(kept.keptAccountNames, ["Chase Sapphire"])
+        XCTAssertEqual(kept.deleteTransactionIds, Set(f.rows.map(\.id)), "its unchanged rows still go")
+
+        let control = fixture()
+        let unchanged = try XCTUnwrap(ImportUndoPlan.make(record: control.record, store: control.store))
+        XCTAssertEqual(unchanged.deleteAccountIds.count, 1, "control: the untouched created account goes")
+
+        f = fixture()
+        let old = try XCTUnwrap(JSONEncoder().encode(f.record.createdAccounts[0]))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: old) as? [String: Any])
+        object["institution"] = nil
+        let decoded = try JSONDecoder().decode(ImportAccountSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(decoded, f.card, "a pre-A3 snapshot reads with institution \"\"")
+        f.store.accounts[0].institution = "Chase"
+        f.record.createdAccounts = [decoded]
+        XCTAssertEqual(ImportUndoPlan.make(record: f.record, store: f.store)?.deleteAccountIds, [])
+    }
+
     /// (d) The opening balance goes back only if it still is the value the import set.
     func testOpeningBalanceRestoredOnlyIfUnchanged() throws {
         var f = fixture()

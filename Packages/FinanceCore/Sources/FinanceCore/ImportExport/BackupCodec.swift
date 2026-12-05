@@ -9,7 +9,27 @@ public struct BackupDocument: Hashable, Sendable {
     /// refuses the file instead of restoring it without the values (silent loss).
     /// 4 (portfolio P2): the `holdings` array and account `positionsImportKey`. Bumped so a P1 app
     /// refuses the file instead of restoring it without the holdings (silent loss).
-    public static let currentSchemaVersion = 4
+    /// 5 (accounts & net worth A3): account `institution` (always written) and `type` written VERBATIM
+    /// — it may be `loan` / `property` (an `investmentKind` may then hold a `LoanKind` / `PropertyKind`)
+    /// or a type from a newer build (kept, shown as Other). Bumped so a v4 reader refuses the file
+    /// ("update the app") instead of failing on `loan` or restoring without the bank names.
+    public static let currentSchemaVersion = 5
+
+    /// The account types every v1–v4 reader knows (the six released before A3).
+    public static let typesBeforeV5: Set<String> = ["checking", "savings", "creditCard", "cash", "investment", "other"]
+
+    /// Accounts whose stored type this build doesn't know (shown as Other, kept verbatim): the restore
+    /// summary counts them ("1 account of a type this version doesn't know is shown as Other").
+    public var accountsOfUnknownType: Int { accounts.filter { AccountType(rawValue: $0.typeRaw) == nil }.count }
+
+    /// The restore summary's line for them (nil when there are none): the type is kept as it is.
+    public var unknownTypeNote: String? {
+        switch accountsOfUnknownType {
+        case 0: return nil
+        case 1: return "1 account of a type this version doesn't know is shown as Other."
+        case let n: return "\(n) accounts of a type this version doesn't know are shown as Other."
+        }
+    }
 
     public var schemaVersion: Int
     public var exportedAt: Date
@@ -45,17 +65,22 @@ public enum BackupError: Error, Equatable, LocalizedError {
     case invalidSchemaVersion
     case invalidAmount(String)
     case malformed(String)
+    /// Writing an older format (v1–v4) would drop what it can't hold: a loan, a property, a type from a
+    /// newer build or a bank name (A3). Refused instead of written without them.
+    case cannotWriteOlderVersion(Int, reason: String)
 
     public var errorDescription: String? {
         switch self {
         case let .unsupportedSchemaVersion(found, supported):
             return "This backup uses format version \(found), but this app supports up to version \(supported). Update the app to restore it."
         case .invalidSchemaVersion:
-            return "This file is not a My Private Tally backup (missing or invalid schemaVersion)."
+            return "This file is not a Finance Tracker backup (missing or invalid schemaVersion)."
         case let .invalidAmount(s):
             return "The backup contains an invalid amount: \(s)."
         case let .malformed(detail):
             return "The backup file is damaged or incomplete: \(detail)"
+        case let .cannotWriteOlderVersion(version, reason):
+            return "A version-\(version) backup can't hold \(reason)."
         }
     }
 }
@@ -65,6 +90,14 @@ public enum BackupCodec {
 
     /// Pretty-printed, sorted-keys JSON.
     public static func encode(_ document: BackupDocument) throws -> Data {
+        if document.schemaVersion < 5 {
+            if document.accounts.contains(where: { !BackupDocument.typesBeforeV5.contains($0.typeRaw) }) {
+                throw BackupError.cannotWriteOlderVersion(document.schemaVersion, reason: "loans, property or newer account types")
+            }
+            if document.accounts.contains(where: { !$0.institution.isEmpty }) {
+                throw BackupError.cannotWriteOlderVersion(document.schemaVersion, reason: "bank / brokerage names")
+            }
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .custom { date, enc in
@@ -105,6 +138,17 @@ public enum BackupCodec {
             // Same for holdings from v4: a missing array would restore every import without its parts.
             if version >= 4, wire.holdings == nil {
                 throw BackupError.malformed("missing 'holdings' at root")
+            }
+            for (i, a) in wire.accounts.enumerated() {
+                // From v5 every account carries its bank name: a missing key is damage (or a renamed
+                // key), never "no bank" — that would restore as silent loss.
+                if version >= 5, a.institution == nil {
+                    throw BackupError.malformed("missing 'institution' at accounts[\(i)]")
+                }
+                // v1–v4 hold only the six released types (their readers decode `type` strictly).
+                if version < 5, !BackupDocument.typesBeforeV5.contains(a.type) {
+                    throw BackupError.malformed("account type '\(a.type)' at accounts[\(i)] in a version-\(version) file")
+                }
             }
             return wire.document()
         } catch let e as BackupError {
@@ -160,23 +204,30 @@ public enum BackupCodec {
     }
 
     private struct WireAccount: Codable {
-        var id: UUID, name: String, type: AccountType, openingBalance: Money, isArchived: Bool, sortOrder: Int, createdAt: Date
+        /// The stored raw type, VERBATIM (v5; ACC-GR-10): `loan`, `property` or a newer build's type are
+        /// written and read as they are. v1–v4 files hold only the six released types (checked on read).
+        var id: UUID, name: String, type: String, openingBalance: Money, isArchived: Bool, sortOrder: Int, createdAt: Date
         var owner: AccountOwner?   // optional on the wire: absent before 0.3 (= me)
-        /// Raw `InvestmentKind`, absent when none (v3). A string on the wire so an unknown kind from
-        /// a newer app is kept verbatim (PORT-GR-9).
+        /// Raw `InvestmentKind` (v3) — from v5 also a `LoanKind` / `PropertyKind` — absent when none. A
+        /// string on the wire so an unknown kind from a newer app is kept verbatim (PORT-GR-9).
         var investmentKind: String?
         /// `Account.positionsImportKey`, absent when "" (v4).
         var positionsImportKey: String?
-        init(_ a: Account) {
-            id = a.id; name = a.name; type = a.type; openingBalance = Money(a.openingBalance)
+        /// `Account.institution` (v5): ALWAYS written ("" = none), so a missing key is damage. Absent
+        /// in v1–v4 (= "").
+        var institution: String?
+        init(_ a: Account, version: Int) {
+            id = a.id; name = a.name; type = a.typeRaw; openingBalance = Money(a.openingBalance)
             isArchived = a.isArchived; sortOrder = a.sortOrder; createdAt = a.createdAt; owner = a.owner
             investmentKind = a.investmentKindRaw.isEmpty ? nil : a.investmentKindRaw
             positionsImportKey = a.positionsImportKey.isEmpty ? nil : a.positionsImportKey
+            institution = version >= 5 ? a.institution : nil
         }
-        var model: Account {
-            Account(id: id, name: name, type: type, openingBalance: openingBalance.value, isArchived: isArchived,
-                    sortOrder: sortOrder, createdAt: createdAt, owner: owner ?? .me,
-                    investmentKindRaw: investmentKind ?? "", positionsImportKey: positionsImportKey ?? "")
+        func model(version: Int) -> Account {
+            Account(id: id, name: name, type: AccountType(rawValue: type) ?? .other, openingBalance: openingBalance.value,
+                    isArchived: isArchived, sortOrder: sortOrder, createdAt: createdAt, owner: owner ?? .me,
+                    investmentKindRaw: investmentKind ?? "", positionsImportKey: positionsImportKey ?? "",
+                    institution: version >= 5 ? (institution ?? "") : "", typeRaw: type)
         }
     }
 
@@ -273,7 +324,7 @@ public enum BackupCodec {
 
         init(_ d: BackupDocument) {
             schemaVersion = d.schemaVersion; exportedAt = d.exportedAt
-            accounts = d.accounts.map(WireAccount.init); categories = d.categories
+            accounts = d.accounts.map { WireAccount($0, version: d.schemaVersion) }; categories = d.categories
             transactions = d.transactions.map(WireTransaction.init); recurringRules = d.recurringRules.map(WireRule.init)
             budgets = d.budgets.map(WireBudget.init); valuations = d.valuations.map(WireValuation.init)
             holdings = d.holdings.map(WireHolding.init)
@@ -281,7 +332,8 @@ public enum BackupCodec {
         }
 
         func document() -> BackupDocument {
-            BackupDocument(schemaVersion: schemaVersion, exportedAt: exportedAt, accounts: accounts.map(\.model),
+            BackupDocument(schemaVersion: schemaVersion, exportedAt: exportedAt,
+                           accounts: accounts.map { $0.model(version: schemaVersion) },
                            categories: categories, transactions: transactions.map(\.model),
                            recurringRules: recurringRules.map(\.model), budgets: budgets.map(\.model),
                            valuations: (valuations ?? []).map(\.model), holdings: (holdings ?? []).map(\.model),

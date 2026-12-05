@@ -1,0 +1,6 @@
+Date,Original Date,Account Type,Account Name,Account Number,Institution Name,Name,Custom Name,Amount,Description,Category,Note,Ignored From,Tax Deductible
+2025-09-02,2025-09-02,Credit Card,Sapphire,1234,Chase,STARBUCKS #123,Starbucks,4.50,STARBUCKS #123 SAN JOSE,Dining & Drinks,,,
+2025-09-05,2025-09-05,Credit Card,Sapphire,1234,Chase,PAYMENT THANK YOU,,-250.00,PAYMENT THANK YOU,Credit Card Payment,,,
+2025-09-05,2025-09-05,Checking,Checking,5678,Chase,CHASE CREDIT CRD AUTOPAY,,250.00,CHASE CREDIT CRD AUTOPAY,Credit Card Payment,,,
+2025-09-07,2025-09-07,Credit Card,Sapphire,1234,Chase,AMAZON REFUND,,-19.99,AMAZON REFUND,Shopping,returned,,
+2025-09-09,2025-09-09,Checking,Checking,5678,Chase,VENMO,,40.00,VENMO,Friends & Family,,everything,

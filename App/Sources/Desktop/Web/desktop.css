@@ -1,0 +1,93 @@
+/* Finance Tracker desktop page (DESKTOP1). Colours: the custom properties above come from the app's
+   ThemePalette; neutrals from the system. Calm, readable, keyboard-friendly. */
+:root {
+  color-scheme: light dark;
+  --bg: Canvas;
+  --text: CanvasText;
+  --muted: GrayText;
+  --line: color-mix(in srgb, CanvasText 15%, transparent);
+  --card: color-mix(in srgb, CanvasText 4%, Canvas);
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+[hidden] { display: none !important; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.bar h1 { font-size: 18px; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+h2 { font-size: 22px; margin: 0 0 16px; }
+h3 { font-size: 16px; margin: 0 0 8px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button[aria-current="page"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #ffffff; font-weight: 600; }
+button.quiet { background: transparent; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+input, select, textarea { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--bg); }
+label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.note { color: var(--muted); font-size: 13px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.card .big { font-size: 26px; font-weight: 700; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.sample { display: inline-block; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 8px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 16px; }
+.filters label { margin: 0 0 4px; font-weight: 500; font-size: 13px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.income { color: var(--positive); }
+.negative { color: var(--negative); }
+.review { font-size: 12px; color: var(--warning); margin-left: 6px; }
+.budget { margin-bottom: 14px; }
+.budget .row { display: flex; justify-content: space-between; gap: 12px; }
+.track { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 4px 0; }
+.fill { height: 100%; background: var(--positive); width: 0; }
+.fill.approaching { background: var(--warning); }
+.fill.over { background: var(--negative); }
+.status-over { color: var(--negative); }
+.status-approaching { color: var(--warning); }
+form.add { max-width: 520px; }
+.seg { display: flex; gap: 6px; }
+.seg label { font-weight: 500; margin: 0; display: flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+.actions { display: flex; gap: 8px; margin-top: 16px; }
+.message { margin-top: 12px; }
+.message.warn { color: var(--warning); }
+.message.error { color: var(--negative); }
+.message.ok { color: var(--positive); }
+#toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
+#pair { max-width: 460px; }
+#pair-code { font-size: 26px; letter-spacing: 4px; width: 12ch; }
+@media (prefers-reduced-motion: no-preference) { button { transition: background 0.1s; } }
+/* DESKTOP1.1 reports: inline SVG charts drawn by reports.js; every chart has a table and a caption. */
+.subnav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.report-title { font-size: 18px; margin: 8px 0 12px; }
+.figure { margin: 0 0 16px; }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .axis { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.chart .axis.label { fill: var(--text); }
+.chart .series { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.chart .series.s1 { stroke: var(--muted); }
+.chart .series.dashed { stroke-dasharray: 6 4; }
+.chart .dot { fill: var(--accent); }
+.chart .dot.s1 { fill: var(--muted); }
+.chart .mark { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .mark.zero { stroke: var(--negative); }
+.chart .mark.floor { stroke: var(--warning); }
+.chart .mark-label { font-size: 11px; fill: var(--muted); }
+.chart .bar.s0:not([fill]) { fill: var(--accent); }
+.chart .bar.s1 { fill: var(--muted); opacity: 0.6; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; list-style: none; padding: 0; margin: 6px 0; font-size: 13px; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; background: var(--accent); }
+.swatch.s1 { background: var(--muted); }
+.swatch.dashed { background: transparent; border-top: 3px dashed var(--muted); height: 0; }
+table.data { margin-bottom: 20px; }
+table.data caption { text-align: left; font-weight: 600; padding: 4px 8px; }
+table.data tbody th { font-weight: 500; color: var(--text); font-size: inherit; }
+.check { display: flex; gap: 6px; align-items: center; }
+.check label { margin: 0; font-weight: 500; }
+.seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.insights { padding-left: 20px; }
+.insights li { margin-bottom: 6px; }

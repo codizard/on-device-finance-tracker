@@ -2,11 +2,15 @@ import XCTest
 
 /// Iteration B — configurable Dashboard (docs/requirements/THEMES_AND_DASHBOARD.md §5, DASH-1…12).
 final class DashboardEditTests: FinanceUITestCase {
-    /// Movable cards in the default order (DASH-10).
+    /// Movable cards in the default order (DASH-10) that are shown by default.
     private let defaultOrder = ["scanReceipt", "month", "comparison", "upcoming", "topCategories", "accounts",
                                 "investments"]
+    /// Cards after them, off until the user turns them on (`DashboardCard.isShownByDefault`).
+    private let hiddenByDefault = ["performance", "cashAhead", "subscriptions", "whatChanged", "household"]
 
-    private func toggle(_ card: String) -> XCUIElement { id("dashboardEdit.toggle.\(card)") }
+    /// A typed query scoped to the editor's list: an `.any` / whole-app query repeated per scroll step
+    /// floods XCTest's log until the app is quarantined ("lost connection", SESSION_HANDOFF §5).
+    private func toggle(_ card: String) -> XCUIElement { topList.switches["dashboardEdit.toggle.\(card)"] }
 
     private func isOn(_ toggle: XCUIElement) -> Bool { (toggle.value as? String) == "1" }
 
@@ -35,6 +39,22 @@ final class DashboardEditTests: FinanceUITestCase {
         wait(title)
         for _ in 0..<6 { app.swipeDown() }
     }
+
+    /// Drags the editor's list (not a whole-screen swipe: that can dismiss the sheet) until `element`
+    /// is hittable. The list is lazy: a row far off screen is not in the tree at all.
+    private func scrollEditor(to element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let list = topList
+        func drag(_ from: CGFloat, _ to: CGFloat) {
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
+        }
+        for _ in 0..<8 where !(element.exists && element.isHittable) { drag(0.8, 0.3) }   // down the list
+        for _ in 0..<12 where !(element.exists && element.isHittable) { drag(0.3, 0.8) }  // back up
+        XCTAssertTrue(element.exists && element.isHittable, "reached \(element)", file: file, line: line)
+    }
+
+    /// Back to the top of the editor (the fixed review row).
+    private func scrollEditorToTop() { scrollEditor(to: id("dashboardEdit.fixed.review")) }
 
     /// Ids of the editor's toggles, top to bottom.
     private func editorOrder() -> [String] {
@@ -136,20 +156,39 @@ final class DashboardEditTests: FinanceUITestCase {
         drag("accounts", onto: "scanReceipt")
         flip(toggle("upcoming"))
         XCTAssertNotEqual(editorOrder(), defaultOrder)
+        // A card that is off by default, turned on: Reset turns it off again.
+        let cashAhead = toggle("cashAhead")
+        scrollEditor(to: cashAhead)
+        XCTAssertFalse(isOn(cashAhead), "off by default")
+        flip(cashAhead)
+        XCTAssertTrue(isOn(cashAhead))
 
         // Cancel keeps the changes.
-        id("dashboardEdit.reset").tap()
+        let reset = id("dashboardEdit.reset")
+        scrollEditor(to: reset)
+        reset.tap()
         wait(app.sheets.buttons["Cancel"]).tap()
+        XCTAssertTrue(isOn(toggle("cashAhead")))
+        scrollEditorToTop()
         XCTAssertFalse(isOn(toggle("upcoming")))
 
-        id("dashboardEdit.reset").tap()
+        scrollEditor(to: reset)
+        reset.tap()
         snap("06-reset-confirmation")
         wait(app.sheets.buttons["Reset to Default"]).tap()
         waitGone(app.sheets.firstMatch)
+        // Still at the bottom: the cards that are off by default are the last rows, above Reset.
+        scrollEditor(to: toggle(hiddenByDefault[0]))
+        for card in hiddenByDefault {
+            XCTAssertTrue(toggle(card).exists, card)
+            XCTAssertFalse(isOn(toggle(card)), "\(card) off again (off by default)")
+        }
+        scrollEditorToTop()
         XCTAssertEqual(editorOrder(), defaultOrder, "default order")
         for card in defaultOrder { XCTAssertTrue(isOn(toggle(card)), "\(card) shown again") }
         closeEditor()
         XCTAssertTrue(appearsOnDashboard(id("dashboard.card.upcoming")))
+        XCTAssertFalse(appearsOnDashboard(id("dashboard.card.cashAhead")), "Cash ahead hidden again")
     }
 
     // MARK: DASH-5
@@ -188,15 +227,33 @@ final class DashboardEditTests: FinanceUITestCase {
     func testConditionalCardsKeepTheirConditionsOnAnEmptyStore() {
         launch()
         let welcome = wait(id("dashboard.welcome"))
+        // Checked before the card searches below scroll the Dashboard (a lazy list drops the top card).
+        XCTAssertTrue(welcome.exists, "the welcome card is on an empty store")
         XCTAssertFalse(appearsOnDashboard(id("dashboard.card.comparison")), "no transactions → no comparison")
         XCTAssertFalse(appearsOnDashboard(id("dashboard.card.investments")), "no investment account → no card")
         XCTAssertFalse(appearsOnDashboard(id("dashboard.card.review")))
-        XCTAssertTrue(welcome.exists)
         openEditor()
+        scrollEditor(to: toggle("comparison"))   // a lazy list: on a smaller screen the row may not exist yet
         XCTAssertTrue(isOn(toggle("comparison")), "shown in the editor although not on the Dashboard")
-        XCTAssertTrue(app.staticTexts["Shows once you have transactions"].exists)
-        XCTAssertTrue(app.staticTexts["Shows once you have an investment account"].exists)
+        XCTAssertTrue(toggle("comparison").label.contains("Shows once you have transactions"), toggle("comparison").label)
         snap("09-editor-empty-store")
+        scrollEditor(to: toggle("investments"))
+        XCTAssertTrue(isOn(toggle("investments")), "investments is on by default")
+        XCTAssertTrue(toggle("investments").label.contains("Shows once you have an investment account"),
+                      toggle("investments").label)
+        // The cards that are off by default say their condition too.
+        let captions = ["performance": "Shows once you have holdings from a positions file",
+                        "cashAhead": "Shows once you have a checking, savings or cash account",
+                        "subscriptions": "Shows once a recurring charge is found",
+                        "whatChanged": "Shows after three months of history",
+                        "household": "Shows once your partner's name is set"]
+        for card in hiddenByDefault {
+            let row = toggle(card)
+            scrollEditor(to: row)
+            XCTAssertFalse(isOn(row), "\(card) off by default")
+            XCTAssertTrue(row.label.contains(captions[card]!), row.label)
+        }
+        snap("09b-editor-empty-store-bottom")
     }
 
     func testWelcomeIsFirstOnAnEmptyStoreWhateverTheLayout() {
@@ -263,15 +320,20 @@ final class DashboardEditTests: FinanceUITestCase {
         wait(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Belongs to")).firstMatch).tap()
         wait(app.buttons["Sam"]).tap()
         app.navigationBars["Edit Account"].buttons["Save"].tap()
+        // A tab tap while the edit sheet is still dismissing is lost: wait until it is gone and the
+        // account detail is back, then switch tabs and wait for the Dashboard.
+        waitGone(app.navigationBars["Edit Account"])
+        wait(app.navigationBars["Credit Card"])
 
         tab("Dashboard").tap()
+        wait(app.navigationBars["Dashboard"])
         wait(id("household.filter")).tap()
         wait(app.buttons["Sam"]).tap()
         XCTAssertEqual(wait(id("household.filter")).label, "Showing Sam")
         XCTAssertFalse(appearsOnDashboard(id("dashboard.card.upcoming")), "still hidden under Sam")
         let accounts = id("dashboard.card.accounts")
         XCTAssertTrue(appearsOnDashboard(accounts))
-        XCTAssertEqual(accounts.label.uppercased(), "ACCOUNTS · SAM", "content follows the person")
+        XCTAssertEqual(accounts.label.uppercased(), "ACCOUNTS · SAM (1)", "content follows the person (F1: with the count)")
         snap("12-sam-same-layout")
     }
 
@@ -331,7 +393,14 @@ final class DashboardEditTests: FinanceUITestCase {
         }
         XCTAssertTrue(reset.isHittable, "Reset reachable at Accessibility XL")
         snap("16-editor-ax-xl-bottom")
-        flip(toggle("investments"))
-        XCTAssertEqual(toggle("investments").value as? String, "0", "state is read (Off)")
+        let investments = toggle("investments")
+        scrollEditor(to: investments)
+        XCTAssertEqual(investments.value as? String, "1", "state is read (On)")
+        flip(investments)
+        XCTAssertEqual(investments.value as? String, "0", "state is read (Off)")
+        let household = toggle("household")
+        scrollEditor(to: household)
+        XCTAssertTrue(household.label.contains("Shows once your partner's name is set"), household.label)
+        XCTAssertEqual(household.value as? String, "0", "off by default, read as Off")
     }
 }

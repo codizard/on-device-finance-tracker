@@ -35,8 +35,9 @@ public enum CSVCodec {
         var hasContent: Bool
     }
 
-    /// Every record, blank lines included, with the same field rules as `decode`.
-    static func records(_ text: String) -> [Record] {
+    /// Every record, blank lines included, with the same field rules as `decode`. `delimiter`: `,`
+    /// (default), `;` or tab (Import I2, IMP-5 — detected by `ImportReader.delimiter(of:)`).
+    static func records(_ text: String, delimiter: Unicode.Scalar = ",") -> [Record] {
         var scalars = Array(text.unicodeScalars)
         if scalars.first == "\u{FEFF}" { scalars.removeFirst() }
 
@@ -79,7 +80,7 @@ public enum CSVCodec {
                 case "\"":
                     fieldStarted = true
                     if field.isEmpty { inQuotes = true } else { field.append(c) }
-                case ",":
+                case delimiter:
                     fieldStarted = true
                     endField()
                 case "\r":

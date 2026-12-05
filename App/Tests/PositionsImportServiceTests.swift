@@ -107,7 +107,8 @@ final class PositionsImportServiceTests: XCTestCase {
         s["accounts"] = try rows(AccountRecord.self, id: \.id) { r in
             ["name": r.name, "typeRaw": r.typeRaw, "openingBalance": r.openingBalance, "isArchived": r.isArchived,
              "sortOrder": r.sortOrder, "isSample": r.isSample, "createdAt": r.createdAt, "ownerRaw": r.ownerRaw,
-             "investmentKindRaw": r.investmentKindRaw, "positionsImportKey": r.positionsImportKey]
+             "investmentKindRaw": r.investmentKindRaw, "positionsImportKey": r.positionsImportKey,
+             "institution": r.institution]
         }
         s["categories"] = try rows(CategoryRecord.self, id: \.id) { r in
             ["name": r.name, "parentId": r.parentId, "symbolName": r.symbolName, "colorHex": r.colorHex,
@@ -314,6 +315,28 @@ final class PositionsImportServiceTests: XCTestCase {
         XCTAssertTrue(second.entries[0].facts.contains { $0.hasPrefix("Replaces the Oct 12 import") }, "\(second.entries[0].facts)")
     }
 
+    /// ACC-GR-13 / -16 (A2): a positions import never creates, compares or changes a balance update.
+    /// On an account with a value AND a balance update of the import's day (its type changed), the
+    /// import replaces only the value (same id) and its holdings; the balance update stays byte-identical.
+    func testPositionsImportNeverTouchesABalanceUpdate() throws {
+        let (context, mine) = try populatedStore()
+        let update = ValuationRecord(accountId: mine.id, date: day(2026, 10, 12), value: dec("-1203.10"), note: "statement",
+                                     sourceRaw: Valuation.balanceSource, createdAt: day(2026, 10, 12), updatedAt: day(2026, 10, 12, 20))
+        context.insert(update)
+        try context.save()
+        let updateRow = { try self.snapshot(ModelContext(context.container))["valuations"]?[update.id.uuidString] }
+        let before = try updateRow()
+        let value = try XCTUnwrap(try values(context).first { $0.accountId == mine.id && $0.value == 97000 })
+        let p = try importFile(into: context, first: .existing(accountId: mine.id))
+        XCTAssertEqual(p.valuationUpdates.map(\.id), [value.id], "the value of that day, never the update")
+        XCTAssertEqual(p.valuationInserts, [])
+        XCTAssertEqual(try updateRow(), before)
+        XCTAssertTrue(try holdings(context).allSatisfy { $0.valuationId != update.id })
+        // (The sample set has balance updates of its own since A3: the mortgage and the home.)
+        XCTAssertTrue(try values(context).filter { $0.accountId == mine.id && $0.sourceRaw == Valuation.balanceSource }
+                        .map(\.id) == [update.id])
+    }
+
     // MARK: - P2-GR-8
 
     /// Quantity, price and cost basis text survive the store ON DISK and backup v4 byte for byte.
@@ -348,7 +371,7 @@ final class PositionsImportServiceTests: XCTestCase {
         XCTAssertTrue(text.contains("\"quantity\" : \"0.123456789012\"") || text.contains("\"quantity\":\"0.123456789012\""), text)
         XCTAssertTrue(text.contains(Self.longCostBasis))
         let decoded = try BackupCodec.decode(json)
-        XCTAssertEqual(decoded.schemaVersion, 4)
+        XCTAssertEqual(decoded.schemaVersion, BackupDocument.currentSchemaVersion)
         XCTAssertEqual(bytes(decoded.holdings.first { $0.symbol == "VXUS" }?.quantityText), bytes("0.123456789012"))
         XCTAssertEqual(bytes(decoded.holdings.first { $0.symbol == "VTI" }?.costBasisText), bytes(Self.longCostBasis))
     }
@@ -629,5 +652,157 @@ final class PositionsImportServiceTests: XCTestCase {
         let read = try PositionsImportService.readContents(of: url, fileName: "huge.csv", preset: .fidelity, calendar: calendar)
         XCTAssertEqual(read.file.accounts.count, 0)
         XCTAssertEqual(read.file.failure, PositionsCSV.tooLargeMessage)
+    }
+
+    // MARK: - I4 part 2a: investment OFX → the same positions pipeline
+
+    /// An investment OFX (1.x SGML, Fidelity-like): two positions, a fund missing from SECLIST, cash.
+    /// `bank` adds a checking statement (a mixed file).
+    nonisolated static func investmentOFX(currency: String = "USD", bank: Bool = false) -> String {
+        let checking = bank ? """
+            <BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>1<ACCTID>55554321<ACCTTYPE>CHECKING</BANKACCTFROM>\r
+            <BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261005<TRNAMT>-25.00<FITID>B1<NAME>COFFEE</STMTTRN></BANKTRANLIST>\r
+            </STMTRS></STMTTRNRS></BANKMSGSRSV1>\r
+
+            """ : ""
+        return """
+            OFXHEADER:100\r
+            DATA:OFXSGML\r
+            VERSION:102\r
+            \r
+            <OFX><SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><FI><ORG>Fidelity<FID>7776</FI></SONRS></SIGNONMSGSRSV1>\r
+            \(checking)<INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS><DTASOF>20261012160000.000[-4:EDT]<CURDEF>\(currency)\r
+            <INVACCTFROM><BROKERID>fidelity.com<ACCTID>Z12345678</INVACCTFROM>\r
+            <INVTRANLIST><INCOME><INVTRAN><FITID>T2<DTTRADE>20260930</INVTRAN><SECID><UNIQUEID>31617H102<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV<TOTAL>12.34</INCOME></INVTRANLIST>\r
+            <INVPOSLIST>\r
+            <POSMF><INVPOS><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><UNITS>212.123456789012<UNITPRICE>245.20<MKTVAL>52012.67<DTPRICEASOF>20261012</INVPOS></POSMF>\r
+            <POSMF><INVPOS><SECID><UNIQUEID>31617H102<UNIQUEIDTYPE>CUSIP</SECID><UNITS>100<UNITPRICE>200.00<MKTVAL>20100.00<DTPRICEASOF>20261012</INVPOS></POSMF>\r
+            <POSDEBT><INVPOS><SECID><UNIQUEID>912828ZZ9<UNIQUEIDTYPE>CUSIP</SECID><UNITS>10000<UNITPRICE>99.5<MKTVAL>9950.00</INVPOS></POSDEBT>\r
+            </INVPOSLIST>\r
+            <INVBAL><AVAILCASH>1523.45</INVBAL>\r
+            </INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1>\r
+            <SECLISTMSGSRSV1><SECLIST>\r
+            <MFINFO><SECINFO><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><SECNAME>VANGUARD TOTAL STK MKT IDX ETF<TICKER>VTI</SECINFO></MFINFO>\r
+            <MFINFO><SECINFO><SECID><UNIQUEID>31617H102<UNIQUEIDTYPE>CUSIP</SECID><SECNAME>FIDELITY 500 INDEX FUND<TICKER>FXAIX</SECINFO></MFINFO>\r
+            </SECLIST></SECLISTMSGSRSV1></OFX>\r
+
+            """
+    }
+
+    private func prepareOFX(_ context: ModelContext, _ text: String, positionsFirst: Bool = false) throws -> ImportService.Prepared {
+        ImportService.prepare([ImportService.PickedFile(fileName: "Fidelity.qfx", data: Data(text.utf8))], kinds: [nil],
+                              existing: try ImportService.existing(context: context), now: now,
+                              remembered: ImportService.Remembered(), positionsFirst: positionsFirst)
+    }
+
+    /// I4 part 2a (IMP-44; P2-GR-4, -5, -7, -8, -9 for an OFX): an investment-only OFX goes to the positions
+    /// preview (writes nothing), and Import changes exactly its plan's records — the mapped account's key
+    /// `ofx:5678`, that day's value (updated in place), its new holdings — and nothing else, field for
+    /// field. The file's text is kept, cost basis stays empty, Σ holdings = the value; a same-day re-import
+    /// replaces only those holdings. Negative control: the plan tampered to touch another day is refused.
+    func testInvestmentOFXImportChangesOnlyThePlansRecords() throws {
+        let (context, mine) = try populatedStore()
+        let before = try snapshot(context)
+
+        // Detection → the existing positions preview, from the same bytes.
+        let prepared = try prepareOFX(context, Self.investmentOFX())
+        guard case let .positions(picked, preset) = prepared else { return XCTFail("\(prepared)") }
+        XCTAssertEqual(preset, .ofx)
+        let pending = try PositionsImportFlow.prepare(data: picked.data, fileName: picked.fileName, preset: .ofx, context: context)
+        let file = pending.read.file
+        XCTAssertNil(file.failure)
+        XCTAssertEqual(pending.read.daySource, .content)
+        XCTAssertEqual(file.accounts.map(\.fileAccountId), ["5678"])
+        XCTAssertEqual(file.accounts[0].rows.map(\.name), ["VANGUARD TOTAL STK MKT IDX ETF", "FIDELITY 500 INDEX FUND", "912828ZZ9", "Cash"])
+        XCTAssertEqual(file.warningItems.count, 2, "the off MKTVAL and the CUSIP-only bond are flagged")
+        XCTAssertTrue(file.footnotes.contains(PositionsOFX.transactionsNote(1)))
+        let day = try XCTUnwrap(pending.read.suggestedDay)
+        XCTAssertTrue(calendar.isDate(day, inSameDayAs: self.day(2026, 10, 12)))
+        XCTAssertEqual(pending.initialTargets, [file.accounts[0].id: .skip], "no account has the key yet")
+        XCTAssertEqual(try snapshot(context), before, "reading and previewing write nothing")
+        XCTAssertFalse(context.hasChanges)
+
+        let p = try plan(file, context, targets: [file.accounts[0].id: .existing(accountId: mine.id)], day: day)
+        XCTAssertTrue(p.canImport, "\(p.blockingIssues)")
+        XCTAssertEqual(p.valuationUpdates.count, 1, "the typed Oct 12 value is updated in place")
+        XCTAssertEqual(p.valuationInserts, [])
+        XCTAssertEqual(p.newAccounts, [])
+
+        // Negative controls: another day's holding deleted, or a holding added to another day's value.
+        let oldDay = try XCTUnwrap(try holdings(context).first { $0.symbol == "OLD" })
+        var tampered = p
+        tampered.holdingDeleteIds.append(oldDay.id)
+        XCTAssertThrowsError(try PositionsImportService.apply(tampered, context: context, calendar: calendar))
+        var tamperedInsert = p
+        tamperedInsert.holdingInserts[0].valuationId = oldDay.valuationId
+        XCTAssertThrowsError(try PositionsImportService.apply(tamperedInsert, context: context, calendar: calendar))
+        XCTAssertEqual(try snapshot(context), before, "a refused plan changes nothing")
+
+        try PositionsImportService.apply(p, context: context, calendar: calendar)
+        let after = try snapshot(ModelContext(context.container))
+        let updatedValue = try XCTUnwrap(p.valuationUpdates.first?.id).uuidString
+        let added: [String: Set<String>] = ["holdings": Set(p.holdingInserts.map(\.id.uuidString))]
+        let changed: [String: [String: Set<String>]] = [
+            "accounts": [mine.id.uuidString: ["positionsImportKey"]],
+            "valuations": [updatedValue: ["value", "note", "sourceRaw", "updatedAt"]],
+        ]
+        for (entity, rowsBefore) in before {
+            let rowsAfter = after[entity] ?? [:]
+            XCTAssertEqual(Set(rowsAfter.keys).subtracting(rowsBefore.keys), added[entity] ?? [], "\(entity) added")
+            XCTAssertEqual(Set(rowsBefore.keys).subtracting(rowsAfter.keys), [], "\(entity) removed")
+            for (id, fields) in rowsBefore {
+                guard let now = rowsAfter[id] else { continue }
+                let diff = Set(fields.keys.filter { fields[$0] != now[$0] })
+                XCTAssertEqual(diff, changed[entity]?[id] ?? [], "\(entity) \(id) changed fields")
+            }
+        }
+        XCTAssertEqual(after["accounts"]?[mine.id.uuidString]?["positionsImportKey"], t("ofx:5678"), "the bank downloads' key scheme")
+        XCTAssertEqual(HoldingText.footer(positionsImportKey: "ofx:5678"), "From an OFX download. Values are from the file, not live prices.")
+        XCTAssertEqual(after["valuations"]?[updatedValue]?["value"], t(dec("83586.12")))
+        XCTAssertEqual(after["valuations"]?[updatedValue]?["sourceRaw"], t(Valuation.positionsFileSource))
+        let own = try holdings(context).filter { $0.valuationId.uuidString == updatedValue }.sorted { $0.sortOrder < $1.sortOrder }
+        XCTAssertEqual(own.map(\.quantityText), ["212.123456789012", "100", "10000", ""], "the file's text")
+        XCTAssertEqual(own.map(\.priceText), ["245.2", "200", "99.5", ""])
+        XCTAssertEqual(own.map(\.costBasisText), ["", "", "", ""], "OFX has no cost basis: never guessed")
+        XCTAssertEqual(own.map(\.kindRaw), ["security", "security", "security", "cash"])
+        XCTAssertEqual(own.reduce(Decimal(0)) { $0 + $1.value }, dec("83586.12"), "Σ holdings = the value")
+
+        // The next import of this file pre-selects the account by its key; the same day replaces only its holdings.
+        let again = try PositionsImportFlow.prepare(data: picked.data, fileName: picked.fileName, preset: .ofx, context: context)
+        XCTAssertEqual(again.initialTargets, [file.accounts[0].id: .existing(accountId: mine.id)])
+        let second = try plan(again.read.file, context, targets: again.initialTargets, day: day)
+        XCTAssertEqual(second.valuationUpdates.map(\.id.uuidString), [updatedValue], "same value, same id")
+        XCTAssertEqual(Set(second.holdingDeleteIds), Set(own.map(\.id)), "exactly that value's holdings")
+        try PositionsImportService.apply(second, context: context, calendar: calendar)
+        XCTAssertEqual(Set(try holdings(context).filter { $0.valuationId.uuidString == updatedValue }.map(\.id)),
+                       Set(second.holdingInserts.map(\.id)), "replaced, not duplicated")
+        XCTAssertNotNil(try holdings(context).first { $0.id == oldDay.id }, "another day's holding untouched")
+    }
+
+    /// I4 part 2a: a mixed OFX (bank + investment) imports its bank part as transactions and says the
+    /// positions were left out; from Update Values (`positionsFirst`) it goes to the positions preview.
+    /// An investment part in another currency is refused. Nothing is written by any of them.
+    func testMixedAndOtherCurrencyInvestmentOFXRoute() throws {
+        let (context, _) = try populatedStore()
+        let before = try snapshot(context)
+        let mixed = Self.investmentOFX(bank: true)
+        guard case let .transactions(session) = try prepareOFX(context, mixed) else { return XCTFail("the bank part is a transactions import") }
+        XCTAssertEqual(session.positionsLeftOut, [0])
+        XCTAssertEqual(session.parsed.first?.rows.map(\.description), ["COFFEE"])
+        XCTAssertEqual(ImportService.investmentPositionsLeftOut,
+                       "This file also has investment positions — import it again from Update Values to add them.")
+        guard case .positions(_, .ofx) = try prepareOFX(context, mixed, positionsFirst: true) else { return XCTFail("Update Values → positions") }
+        let pending = try PositionsImportFlow.prepare(data: Data(mixed.utf8), fileName: "Fidelity.qfx", preset: .ofx, context: context)
+        XCTAssertTrue(pending.read.file.footnotes.contains(PositionsOFX.bankPartNote))
+        // A bank-only OFX from Update Values is still a transactions import.
+        guard case let .transactions(plain) = try prepareOFX(context, Self.investmentOFX(bank: true)
+            .replacingOccurrences(of: #"<INVSTMTMSGSRSV1>[\s\S]*</INVSTMTMSGSRSV1>"#, with: "", options: .regularExpression),
+            positionsFirst: true) else { return XCTFail("no positions: transactions") }
+        XCTAssertEqual(plain.positionsLeftOut, [])
+        // Another currency: refused, not converted.
+        guard case let .refused(refusal) = try prepareOFX(context, Self.investmentOFX(currency: "CAD")) else { return XCTFail("CAD") }
+        XCTAssertEqual(refusal, .otherCurrency(file: "CAD", app: "USD"))
+        XCTAssertEqual(try snapshot(context), before)
+        XCTAssertFalse(context.hasChanges)
     }
 }

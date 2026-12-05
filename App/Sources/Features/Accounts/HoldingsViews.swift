@@ -78,7 +78,9 @@ enum HoldingText {
     static func footer(positionsImportKey: String) -> String {
         let prefix = positionsImportKey.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
         let source: String
-        if let preset = PositionsPreset(rawValue: prefix), preset != .generic {
+        if prefix == PositionsPreset.ofx.rawValue {
+            source = "an OFX download"
+        } else if let preset = PositionsPreset(rawValue: prefix), preset != .generic {
             source = "a \(preset.displayName) positions file"
         } else {
             source = "a positions file"
@@ -92,6 +94,8 @@ enum HoldingText {
 struct HoldingRow: View {
     let holding: Holding
     let currencyCode: String
+    /// P3: "Cost $X · Gain +$Y (+Z%)" / "Gain —" under a security (cash and pending lines: none).
+    var showsGain = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -113,6 +117,13 @@ struct HoldingRow: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
+            if showsGain, let line = PerformanceText.holdingLine(gain, currencyCode: currencyCode) {
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("accountDetail.holdingGain")
+            }
         }
         Group {
             if dynamicTypeSize.isAccessibilitySize {
@@ -132,8 +143,16 @@ struct HoldingRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(HoldingText.spoken(holding, currencyCode: currencyCode))
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier("accountDetail.holding")
+    }
+
+    private var gain: HoldingGain { Performance.gain(of: holding) }
+
+    private var spoken: String {
+        let base = HoldingText.spoken(holding, currencyCode: currencyCode)
+        guard showsGain, let line = PerformanceText.spokenHoldingLine(gain, currencyCode: currencyCode) else { return base }
+        return "\(base), \(line)"
     }
 }
 
@@ -184,7 +203,7 @@ struct HoldingsListView: View {
             if let asOf {
                 Section {
                     ForEach(asOf.holdings) { holding in
-                        HoldingRow(holding: holding, currencyCode: currencyCode)
+                        HoldingRow(holding: holding, currencyCode: currencyCode, showsGain: true)
                     }
                 } header: {
                     HoldingsHeader(date: asOf.valuation.date, total: Money.format(asOf.total, currencyCode: currencyCode))

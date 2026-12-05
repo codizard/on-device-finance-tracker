@@ -2,49 +2,85 @@ import Foundation
 import SwiftData
 import FinanceCore
 
-/// The one writer of recorded account values (portfolio P1, docs/requirements/PORTFOLIO.md §6.3).
-/// Values go in through `ValueHistory.upsert` (one per account per day, rounded to cents); the
-/// only delete is the user's explicit one, by id (PORT-GR-15), which takes the value's holdings with
-/// it (P2). A positions import writes its values through `stageImported` (no save of its own:
-/// `PositionsImportService` saves the values and holdings together). Not actor-isolated, like the
+/// The one writer of recorded account points (portfolio P1, docs/requirements/PORTFOLIO.md §6.3):
+/// investment values and — Accounts & net worth A2 — balance updates of every other account type
+/// (ACCOUNTS_NET_WORTH.md §5.2; `ValuationRecord` with `sourceRaw = "balance"`). Points go in through
+/// `ValueHistory.upsert` (one per account per day PER FAMILY, rounded to cents; ACC-GR-16); the
+/// only delete is the user's explicit one, by id (PORT-GR-15, ACC-GR-5), which takes the value's
+/// holdings with it (P2). A positions or values import writes its values through `stageImported` (no
+/// save of its own). Nothing here ever writes a transaction or an opening balance (ACC-GR-4): a
+/// balance update's difference is information, never an adjustment. Not actor-isolated, like the
 /// other services (ARCHITECTURE.md as-built notes).
 enum ValuationService {
     struct Entry: Equatable {
         var accountId: UUID
         var value: Decimal
         var note: String? = nil
+        /// A4 (ACC-33): the number was read from a screenshot and saved as filled → the point's source
+        /// is `balanceScreenshot` / `valueScreenshot` ("From a screenshot" in the history).
+        var fromScreenshot: Bool = false
     }
 
     enum Failure: LocalizedError, Equatable {
         case negative
         case futureDate
+        case unknownAccount
+        /// An import tried to write or change a balance update (ACC-GR-13): imports write values only.
+        case notAValue
 
         var errorDescription: String? {
             switch self {
-            case .negative: return "A value can't be negative."
+            case .negative: return "A value or an estimate can't be negative."
             case .futureDate: return "The date can't be in the future."
+            case .unknownAccount: return "That account is no longer here."
+            case .notAValue: return "An import can't change a balance update."
             }
         }
     }
 
-    /// Records every entry for `day` in one save (the Update Values sheet's batch). An entry for a
-    /// day that already has a value updates it in place. Nothing is written if any entry is invalid
-    /// or the save fails (rolled back). Touches no transaction.
+    /// The source a typed point of `account` is written with (§5.2 rule 1): a value ("manual") for an
+    /// investment account, a balance update ("balance") for every other type.
+    /// A4: a number saved as read from a screenshot gets the screenshot source of its family.
+    static func typedSource(for family: ValuationFamily, fromScreenshot: Bool = false) -> String {
+        if fromScreenshot {
+            return family == .balance ? Valuation.balanceScreenshotSource : Valuation.valueScreenshotSource
+        }
+        return family == .balance ? Valuation.balanceSource : Valuation.manualSource
+    }
+
+    /// Records every entry for `day` in one save (the Update Values / Update Balances sheet's batch;
+    /// ACC-GR-3). Each entry's family is its account's (`Account.valuationFamily`, read from the
+    /// store now): an investment gets a value (≥ 0), any other type a balance update (any sign, the
+    /// balance itself: a card owing $803.10 is −803.10). An entry for a day that already has a point of
+    /// that family updates it in place; a point of the other family that day is never touched
+    /// (ACC-GR-16). Nothing is written if any entry is invalid, its account is gone, or the save
+    /// fails (rolled back). Touches no transaction, no opening balance, no other account (ACC-GR-4).
     static func record(_ entries: [Entry], day: Date, context: ModelContext, calendar: Calendar,
-                       now: Date = Date()) throws {
+                       now: Date = Date(), save: (ModelContext) throws -> Void = { try $0.save() }) throws {
         guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: now) else { throw Failure.futureDate }
-        guard entries.allSatisfy({ $0.value >= 0 }) else { throw Failure.negative }
-        // One entry per account (the last one wins): one value per account per day.
+        // One entry per account (the last one wins): one point per account per day.
         var unique: [Entry] = []
         for entry in entries {
             unique.removeAll { $0.accountId == entry.accountId }
             unique.append(entry)
+        }
+        let accounts = Dictionary(try context.fetch(FetchDescriptor<AccountRecord>()).map { ($0.id, $0) },
+                                  uniquingKeysWith: { a, _ in a })
+        var families: [UUID: ValuationFamily] = [:]
+        for entry in unique {
+            guard let account = accounts[entry.accountId], !account.isGone else { throw Failure.unknownAccount }
+            let family = account.toDomain().valuationFamily
+            // A value and a property's estimate are ≥ 0 (§5.2 rule 4); every other balance any sign.
+            if (family == .value || account.accountType == .property) && entry.value < 0 { throw Failure.negative }
+            families[entry.accountId] = family
         }
         let records = try context.fetch(FetchDescriptor<ValuationRecord>())
         let existing = records.toDomain()
         do {
             for entry in unique {
                 let v = ValueHistory.upsert(value: entry.value, day: day, accountId: entry.accountId, note: entry.note,
+                                            source: typedSource(for: families[entry.accountId] ?? .value,
+                                                                fromScreenshot: entry.fromScreenshot),
                                             existing: existing, calendar: calendar, now: now)
                 if let record = records.first(where: { $0.id == v.id }) {
                     record.update(from: v)
@@ -55,24 +91,30 @@ enum ValuationService {
                     context.insert(ValuationRecord(v))
                 }
             }
-            try context.save()
+            try save(context)
         } catch {
             context.rollback()
             throw error
         }
     }
 
-    /// Edits one saved value (value, day, note) by id. Moving it onto a day that already has a value
-    /// of the same account is refused (one value per day); returns false when nothing was changed.
+    /// Edits one saved point (value, day, note) by id; its family (source) stays. A value can't be
+    /// negative; a balance update can. Moving it onto a day that already has a point of the same
+    /// account AND family is refused (one per day per family, ACC-GR-16; a point of the other family
+    /// that day doesn't clash and is never touched); returns false when nothing was changed.
     @discardableResult
     static func edit(id: UUID, value: Decimal, day: Date, note: String, context: ModelContext,
                      calendar: Calendar, now: Date = Date()) throws -> Bool {
-        guard value >= 0 else { throw Failure.negative }
         guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: now) else { throw Failure.futureDate }
         let records = try context.fetch(FetchDescriptor<ValuationRecord>())
         guard let record = records.first(where: { $0.id == id }) else { return false }
+        let family = Valuation.family(ofSource: record.sourceRaw)
+        let isProperty = try context.fetch(FetchDescriptor<AccountRecord>()).first { $0.id == record.accountId }?
+            .accountType == .property
+        guard (family == .balance && !isProperty) || value >= 0 else { throw Failure.negative }
         let clash = records.contains {
-            $0.id != id && $0.accountId == record.accountId && calendar.isDate($0.date, inSameDayAs: day)
+            $0.id != id && $0.accountId == record.accountId && Valuation.family(ofSource: $0.sourceRaw) == family
+                && calendar.isDate($0.date, inSameDayAs: day)
         }
         guard !clash else { return false }
         let start = calendar.startOfDay(for: day)
@@ -97,22 +139,30 @@ enum ValuationService {
         var errorDescription: String? { "The data changed while the preview was open (\(detail)). Open the file again." }
     }
 
-    /// Stages a positions import's values (`PositionsImportPlan.valuationInserts` / `valuationUpdates`)
-    /// in `context` WITHOUT saving. Every check runs before the first change, so a throw changes
-    /// nothing: an update must still exist for the same account and day; an insert must not meet an
-    /// existing value of that account and day (one value per account per day). An updated value
-    /// becomes the user's (`isSample = false`), like a typed one.
-    static func stageImported(inserts: [Valuation], updates: [Valuation], context: ModelContext,
+    /// Stages a positions / values import's values (`PositionsImportPlan.valuationInserts` /
+    /// `valuationUpdates`, `ValuesImportPlan.Changes`) in `context` WITHOUT saving. Every check runs
+    /// before the first change, so a throw changes nothing: imports write VALUES only — an insert or
+    /// update of the balance family, or an update of a stored balance update, is refused (ACC-GR-13);
+    /// an update must still exist for the same account and day; an insert must not meet an existing
+    /// value of that account and day (one per account per day per family: a balance update of that
+    /// day is no clash and stays untouched, ACC-GR-16). An updated value becomes the user's
+    /// (`isSample = false`), like a typed one.
+    static func stageImported(inserts: [Valuation], updates: [Valuation], adopt: [UUID] = [], context: ModelContext,
                               calendar: Calendar) throws {
         let records = try context.fetch(FetchDescriptor<ValuationRecord>())
         let byId = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for v in inserts + updates where v.family != .value { throw Failure.notAValue }
         for v in updates {
             guard let r = byId[v.id], r.accountId == v.accountId, calendar.isDate(r.date, inSameDayAs: v.date) else {
                 throw StaleImport(detail: "a value it replaces is gone")
             }
+            guard Valuation.family(ofSource: r.sourceRaw) == .value else { throw Failure.notAValue }
         }
         for v in inserts {
-            if byId[v.id] != nil || records.contains(where: { $0.accountId == v.accountId && calendar.isDate($0.date, inSameDayAs: v.date) }) {
+            if byId[v.id] != nil || records.contains(where: {
+                $0.accountId == v.accountId && Valuation.family(ofSource: $0.sourceRaw) == .value
+                    && calendar.isDate($0.date, inSameDayAs: v.date)
+            }) {
                 throw StaleImport(detail: "a value for that day was added")
             }
             guard v.value >= 0 else { throw Failure.negative }
@@ -120,6 +170,15 @@ enum ValuationService {
         for v in updates {
             guard v.value >= 0 else { throw Failure.negative }
         }
+        // A values file that has a sample value's exact value (backlog 7): that value is still a
+        // sample VALUE of the value family, else the preview is stale.
+        for id in adopt {
+            guard let r = byId[id], r.isSample, Valuation.family(ofSource: r.sourceRaw) == .value else {
+                throw StaleImport(detail: "a sample value it keeps as yours changed")
+            }
+        }
+        // Only the flag: the value, day, note, source and dates stay as they are.
+        for id in adopt { byId[id]?.isSample = false }
         for v in updates {
             byId[v.id]?.update(from: v)
             byId[v.id]?.isSample = false
@@ -134,6 +193,12 @@ enum ValuationService {
         var ids = Set(try context.fetch(FetchDescriptor<ValuationRecord>()).map(\.accountId))
         ids.formUnion(try context.fetch(FetchDescriptor<HoldingRecord>()).map(\.accountId))
         return ids
+    }
+
+    /// Every recorded point (values and balance updates), as values — read only. Import planning
+    /// reads them through here so the import files never name the record type (G5).
+    static func allPoints(context: ModelContext) throws -> [Valuation] {
+        try context.fetch(FetchDescriptor<ValuationRecord>()).toDomain()
     }
 
     static func holdingCount(ofValuation id: UUID, context: ModelContext) -> Int {

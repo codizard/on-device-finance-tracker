@@ -13,6 +13,9 @@ struct ImportPreviewView: View {
     let onImported: (ImportService.ApplyResult) -> Void
     /// "Change" for file `index`: re-read with the chosen format.
     let onChangeFormat: (Int, ImportKind) -> Void
+    /// I2: "Change" for a file read with a column mapping, or "None of these" in the format list:
+    /// the mapping screen for file `index`.
+    var onRemap: ((Int) -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -39,16 +42,19 @@ struct ImportPreviewView: View {
     struct ChangingFile: Identifiable { let id: Int }
 
     init(session: ImportService.Session, onImported: @escaping (ImportService.ApplyResult) -> Void,
-         onChangeFormat: @escaping (Int, ImportKind) -> Void) {
+         onChangeFormat: @escaping (Int, ImportKind) -> Void, onRemap: ((Int) -> Void)? = nil) {
         self.session = session
         self.onImported = onImported
         self.onChangeFormat = onChangeFormat
+        self.onRemap = onRemap
         _choices = State(initialValue: session.initialChoices)
         _planned = State(initialValue: session.initialPlanned)
         lastUndo = ImportService.lastUndo()
     }
 
     private var title: String {
+        // A file read with the user's own column mapping (I2).
+        if session.formats.allSatisfy({ $0 == .custom }) { return session.files.count == 1 ? "Import your file" : "Import \(session.files.count) files" }
         let names = ImportText.unique(session.formats.map(\.displayName))
         return names.count == 1 ? "Import from \(names[0])" : "Import \(session.files.count) files"
     }
@@ -62,8 +68,11 @@ struct ImportPreviewView: View {
             List {
                 fileSection
                 changesSection
+                if !plan.cleanedNames.isEmpty { namesSection }
                 if plan.notAddedCount > 0 { notAddedSection }
                 if !plan.balanceLines.isEmpty { balancesSection }
+                if !plan.anchoredLines.isEmpty { anchoredSection }
+                if !plan.balanceChecks.isEmpty { balanceCheckSection }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -84,10 +93,10 @@ struct ImportPreviewView: View {
             .sheet(item: $changingFile) { file in
                 ImportFormatListView(message: "Choose the format of \(session.files[file.id].fileName). The file is read again "
                                      + "with it; nothing is added until you tap Import.",
-                                     kinds: ImportKind.choosable) { kind in
+                                     kinds: ImportKind.choosable, onChoose: { kind in
                     changingFile = nil
                     onChangeFormat(file.id, kind)
-                }
+                }, onMap: onRemap.map { remap in { changingFile = nil; remap(file.id) } })
             }
             .alert("Nothing was imported", isPresented: Binding(get: { importError != nil },
                                                                set: { if !$0 { importError = nil; if closeAfterError { dismiss() } } })) {
@@ -122,13 +131,34 @@ struct ImportPreviewView: View {
                     Text(file.fileName)
                         .font(.headline)
                         .accessibilityIdentifier(index == 0 ? "importPreview.file" : "importPreview.file.\(index)")
+                    let layout = session.layouts.indices.contains(index) ? session.layouts[index] : nil
                     HStack {
-                        Text("Format: \(ImportFlowModel.kindName(.transactions(session.formats[index])))")
+                        Text("Format: \(ImportFlowModel.kindName(layout.map(ImportKind.layout) ?? .transactions(session.formats[index])))")
                         Spacer()
-                        Button("Change") { changingFile = ChangingFile(id: index) }
+                        // I4: an OFX / QFX / QIF download says what it is — no other format reads it.
+                        if !session.formats[index].isBankFile {
+                            Button("Change") {
+                                if layout != nil, let onRemap { onRemap(index) } else { changingFile = ChangingFile(id: index) }
+                            }
                             .accessibilityIdentifier(index == 0 ? "importPreview.changeFormat" : "importPreview.changeFormat.\(index)")
+                        }
                     }
                     .accessibilityElement(children: .contain)
+                    if layout == nil { formatChecks(index) }
+                    // I4 part 2a: a mixed OFX's investment positions go through Update Values, not here.
+                    if session.positionsLeftOut.contains(index) {
+                        Text(ImportService.investmentPositionsLeftOut)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier(index == 0 ? "importPreview.positionsLeftOut" : "importPreview.positionsLeftOut.\(index)")
+                    }
+                    // IMP-34: a remembered mapping still shows its sign and date order (Change above).
+                    if let layout {
+                        Text(Self.layoutDetail(layout))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier(index == 0 ? "importPreview.layoutDetail" : "importPreview.layoutDetail.\(index)")
+                    }
                 }
             }
             if let balances = session.balancesFile {
@@ -141,6 +171,64 @@ struct ImportPreviewView: View {
                 .accessibilityIdentifier("importPreview.balancesFile")
             }
         }
+    }
+
+    /// I3: the one-line sign check of a format whose sign rule is unverified (IMP-12), prefilled with the
+    /// best known rule, and the date question of a YNAB file whose dates read both ways (IMP-13). An
+    /// answer reads the same bytes again (like Change); nothing is added until Import.
+    @ViewBuilder
+    private func formatChecks(_ index: Int) -> some View {
+        let format = session.formats[index]
+        if format.showsSignCheck, case let .signed(purchases)? = format.signRule {
+            Picker("Purchases are", selection: Binding(get: { purchases }, set: { new in
+                if new != purchases { onChangeFormat(index, .transactions(format.with(purchases: new))) }
+            })) {
+                Text("Negative (−4.50)").tag(ImportPurchaseSign.negative)
+                Text("Positive (4.50)").tag(ImportPurchaseSign.positive)
+            }
+            .accessibilityIdentifier(index == 0 ? "importPreview.sign" : "importPreview.sign.\(index)")
+            Text(signExample(index, purchases: purchases))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier(index == 0 ? "importPreview.signExample" : "importPreview.signExample.\(index)")
+        }
+        if session.parsed.indices.contains(index), let example = session.parsed[index].dateQuestion,
+           let readings = ImportDates.readings(of: example, calendar: ImportService.calendar, now: session.now) {
+            let order = format.dateOrder ?? ImportPresets.prefilledDateOrder(example: example)
+            Picker("Is \(example)", selection: Binding(get: { order }, set: { new in
+                if new != order { onChangeFormat(index, .transactions(format.with(dateOrder: new))) }
+            })) {
+                Text(readings.monthFirst).tag(ImportDateOrder.monthFirst)
+                Text(readings.dayFirst).tag(ImportDateOrder.dayFirst)
+            }
+            .accessibilityIdentifier(index == 0 ? "importPreview.dateOrder" : "importPreview.dateOrder.\(index)")
+        }
+    }
+
+    /// "Check with a row you know: “SAFEWAY 1234” 45.10 in the file is read as spending."
+    private func signExample(_ index: Int, purchases: ImportPurchaseSign) -> String {
+        let text = "\(session.formats[index].displayName)'s sign isn't checked against a real file yet."
+        guard session.parsed.indices.contains(index),
+              let row = session.parsed[index].rows.first(where: { $0.marker == nil && $0.type == .expense })
+                ?? session.parsed[index].rows.first(where: { $0.marker == nil }) else { return text }
+        let asWritten = (row.type == .expense) == (purchases == .negative) ? -row.amount : row.amount
+        let number = asWritten.formatted(.number.precision(.fractionLength(2)))
+        return text + " Check with a row you know: “\(row.description)” \(number) in the file is read as "
+            + (row.type == .expense ? "spending." : "money in.")
+    }
+
+    /// "Purchases are negative · dates are day first · decimal comma · 2 columns guessed".
+    static func layoutDetail(_ layout: ImportLayout) -> String {
+        var parts: [String] = []
+        switch layout.purchases {
+        case .negative?: parts.append("Purchases are negative (−4.50)")
+        case .positive?: parts.append("Purchases are positive (4.50)")
+        case nil: parts.append("Money out and money in columns")
+        }
+        if let order = layout.dateOrder { parts.append(order == .dayFirst ? "dates are day first" : "dates are month first") }
+        if layout.decimalMark == .comma { parts.append("decimal comma") }
+        if layout.hasGuesses { parts.append(layout.guessed.count == 1 ? "1 column guessed" : "\(layout.guessed.count) columns guessed") }
+        return parts.joined(separator: " · ")
     }
 
     private var countLine: (text: String, spoken: String) {
@@ -183,7 +271,13 @@ struct ImportPreviewView: View {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Theme.warning)
             }
-            if plan.flagsEveryRow && plan.canImport {
+            if plan.flagsEveryRow && plan.canImport && session.layouts.contains(where: { $0?.hasGuesses == true })
+                && session.formats.allSatisfy(\.isVerified) {
+                Text("Every added row goes to the review queue: some columns are still the app's guesses. Choose them under "
+                     + "Change to import without review.")
+                    .font(.footnote)
+                    .accessibilityIdentifier("importPreview.reviewNote")
+            } else if plan.flagsEveryRow && plan.canImport {
                 let unverified = ImportText.unique(session.formats.filter { !$0.isVerified }.map(\.displayName))
                 Text("Every added row \(session.files.count > 1 ? "from \(unverified.joined(separator: " and ")) " : "")goes to the "
                      + "review queue: \(unverified.joined(separator: " and "))'s layout is a best known layout, not yet checked "
@@ -265,6 +359,18 @@ struct ImportPreviewView: View {
                 Text(unusedBalancesLine)
                     .accessibilityIdentifier("importPreview.unusedBalances")
             }
+            if !plan.pending.isEmpty {
+                Text("\(ImportText.count(plan.pending.count)) pending — \(plan.pending.count == 1 ? "it'll be" : "they'll be") added when "
+                     + "you import after \(plan.pending.count == 1 ? "it posts" : "they post").")
+                    .accessibilityIdentifier("importPreview.pending")
+            }
+            let excludedCount = plan.excluded.count + plan.excludedAdded.count
+            if excludedCount > 0 {
+                NavigationLink(value: PreviewRoute.excluded) {
+                    Text("\(ImportText.count(plan.excluded.count)) you had excluded in \(excludedSourceName)")
+                }
+                .accessibilityIdentifier("importPreview.excluded")
+            }
             if !plan.balanceAdjustments.isEmpty {
                 Text("\(ImportText.plural(plan.balanceAdjustments.count, "Monarch balance adjustment")) (Monarch's own corrections)")
                     .accessibilityIdentifier("importPreview.balanceAdjustments")
@@ -272,6 +378,11 @@ struct ImportPreviewView: View {
         } header: {
             Text("Not added")
         }
+    }
+
+    private var excludedSourceName: String {
+        let names = ImportText.unique(session.formats.filter { ["copilot", "rocketMoney"].contains($0.id) }.map(\.displayName))
+        return names.isEmpty ? "the other app" : names.joined(separator: " or ")
     }
 
     private var unusedBalancesLine: String {
@@ -322,9 +433,89 @@ struct ImportPreviewView: View {
         }
     }
 
+    /// ACC-17: accounts with a balance update follow it — rows on or before it don't change today's
+    /// balance. Information only (Keep today's balance isn't offered for them).
+    private var anchoredSection: some View {
+        Section {
+            ForEach(Array(plan.anchoredLines.enumerated()), id: \.element.id) { index, line in
+                Text(Self.anchoredWords(line, day: day))
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("importPreview.anchored.\(index)")
+            }
+        } header: {
+            Text("Balance updates")
+        }
+    }
+
+    /// "Chase Checking follows your update on Oct 22; 140 rows before it don't change today's balance."
+    static func anchoredWords(_ line: ImportPlan.AnchoredLine, day: (Date) -> String) -> String {
+        var text = "\(line.accountName) follows your update on \(day(line.updateDate))"
+        if line.rowsBefore > 0 {
+            text += "; \(ImportText.plural(line.rowsBefore, "row")) before it \(line.rowsBefore == 1 ? "doesn't" : "don't") "
+                + "change today's balance"
+        }
+        if line.rowsAfter > 0 {
+            text += line.rowsBefore > 0 ? ", " : "; "
+            text += "\(ImportText.plural(line.rowsAfter, "row")) after it \(line.rowsAfter == 1 ? "is" : "are") added to it"
+        }
+        return text + "."
+    }
+
+    /// IMP-11: the app's balance after the import next to the file's own — information only.
+    private var balanceCheckSection: some View {
+        Section {
+            ForEach(Array(plan.balanceChecks.enumerated()), id: \.element.id) { index, check in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(check.accountName).font(.body.weight(.semibold))
+                    Text("After import: \(money(check.appBalance)) · the file's balance: \(money(check.fileBalance)) "
+                         + "(end of \(day(check.date)))")
+                        .monospacedDigit()
+                    Text(Self.differenceWords(check.difference, money: money))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("importPreview.balanceCheck.\(index)")
+            }
+        } header: {
+            Text("Balance check")
+        } footer: {
+            Text("Only a check: nothing is changed because of it. A difference often means rows from before this file, "
+                 + "or a starting balance to fix in the account.")
+        }
+    }
+
+    static func differenceWords(_ difference: Decimal, money: (Decimal) -> String) -> String {
+        if difference == 0 { return "They match." }
+        return difference > 0 ? "The app will show \(money(difference)) more than the file."
+                              : "The app will show \(money(-difference)) less than the file."
+    }
+
     // MARK: - Lists
 
-    enum PreviewRoute: Hashable { case accounts, categories, alreadyThere, lookAlikes, unpaired, unreadable }
+    enum PreviewRoute: Hashable { case accounts, categories, alreadyThere, lookAlikes, unpaired, unreadable, excluded, names }
+
+    /// MERCH1: "Clean up names" — on by default for bank and card downloads; the list shows each name
+    /// as it will be imported, the file's text on tap.
+    private var namesSection: some View {
+        Section {
+            Toggle("Clean up names", isOn: Binding(get: { plan.cleansNames },
+                                                  set: { choices.cleanNames = $0; replan() }))
+                .accessibilityIdentifier("importPreview.cleanNames")
+            NavigationLink(value: PreviewRoute.names) {
+                Text(plan.cleansNames ? "\(ImportText.plural(plan.cleanedNames.count, "name")) cleaned up"
+                     : "\(ImportText.plural(plan.cleanedNames.count, "name")) as the file writes them")
+            }
+            .accessibilityIdentifier("importPreview.names")
+        } header: {
+            Text("Names")
+        } footer: {
+            Text(plan.cleansNames
+                 ? "Bank text like “AMZN Mktp US*2K3AB1” is imported as “Amazon”. Rows already in the app are still found."
+                 : "Names are imported exactly as the file writes them.")
+        }
+    }
 
     private func fileName(_ file: Int) -> String {
         session.files.indices.contains(file) ? session.files[file].fileName : ""
@@ -339,7 +530,8 @@ struct ImportPreviewView: View {
                                onChange: replan)
         case .categories:
             ImportCategoriesView(plan: plan, choices: $choices, categories: categoryRecords.map { $0.toDomain() },
-                                 canCreate: session.formats.allSatisfy(\.isMigrationSource), onChange: replan)
+                                 canCreate: session.formats.allSatisfy(\.offersCreate),
+                                 createsByDefault: session.formats.allSatisfy(\.isMigrationSource), onChange: replan)
         case .alreadyThere:
             List(plan.alreadyThere, id: \.ref) { row in skippedRow(row) }
                 .navigationTitle("Already in the app")
@@ -381,6 +573,13 @@ struct ImportPreviewView: View {
                                 }
                             }
                             .accessibilityIdentifier("importUnpaired.account.\(index)")
+                            if group.aboutALoanOrProperty {
+                                // ACC-38 (N8, D-2): left out by default; the user may choose otherwise.
+                                Text(ImportPlan.UnpairedGroup.loanPaymentLine)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("importUnpaired.loanLine.\(index)")
+                            }
                         }
                         .accessibilityElement(children: .contain)
                     }
@@ -390,6 +589,27 @@ struct ImportPreviewView: View {
                 }
             }
             .navigationTitle("No other side")
+        case .excluded:
+            List {
+                Section {
+                    ForEach(Array((plan.excluded + plan.excludedAdded).sorted { $0.ref < $1.ref }.enumerated()), id: \.element.ref) { index, row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            skippedRow(row)
+                            Toggle("Add anyway", isOn: Binding(
+                                get: { choices.addAnyway.contains(row.ref) },
+                                set: { if $0 { choices.addAnyway.insert(row.ref) } else { choices.addAnyway.remove(row.ref) }; replan() }))
+                                .accessibilityIdentifier("importExcluded.add.\(index)")
+                        }
+                        .accessibilityElement(children: .contain)
+                    }
+                } footer: {
+                    Text("You had excluded these in \(excludedSourceName), so they're left out. Choose Add anyway to add one "
+                         + "(it's marked for review).")
+                }
+            }
+            .navigationTitle("Excluded")
+        case .names:
+            ImportNamesView(names: plan.cleanedNames, cleans: plan.cleansNames)
         case .unreadable:
             List(plan.unreadable, id: \.self) { e in
                 Text(session.files.count > 1 ? "\(fileName(e.file)) · \(e.text)" : e.text)
@@ -521,28 +741,41 @@ struct ImportAccountsView: View {
         }
         if let line = plan.newAccounts.first(where: { $0.fileAccountId == fa.id }), let fromFile = line.balanceFromFile {
             // IMP-38: the balances file gave it (IMP-10a); no field to type.
-            Text("Starting balance \(Money.format(line.account.openingBalance, currencyCode: currencyCode)) (from the balances "
-                 + "file: \(Money.format(fromFile.balance, currencyCode: currencyCode)) on "
+            Text("Starting balance \(Money.format(line.account.openingBalance, currencyCode: currencyCode)) (from the "
+                 + "\(fromFile.fromBalanceColumn ? "file's balance column" : "balances file"): "
+                 + "\(Money.format(fromFile.balance, currencyCode: currencyCode)) on "
                  + "\(fromFile.date.formatted(.dateTime.month(.abbreviated).day().year())))")
                 .font(.footnote)
                 .accessibilityIdentifier("importAccounts.balanceNote.\(index)")
         } else if details.type != .investment {
-            let card = details.type == .creditCard
-            let label = card ? "What you owe today" : "Balance today"
+            // A card or a loan asks what is owed (stored −owe exactly, ImportPlan; A3 Guardrails review:
+            // a new loan said "Balance today" while the plan stored −typed).
+            let owes = BalanceUpdate.asksWhatYouOwe(details.type)
+            let label = owes ? "What you owe today" : "Balance today"
             // The label stays visible after typing (and is what VoiceOver reads), the field says "Optional".
             LabeledContent(label) {
-                TextField("Optional", text: Binding(
-                get: { balanceTexts[fa.id] ?? details.balanceToday.map { Money.editingText(for: $0) } ?? "" },
-                set: { text in
-                    balanceTexts[fa.id] = text
-                    var d = choices.newAccounts[fa.id] ?? details
-                    d.balanceToday = text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Money.parse(text)
-                    choices.newAccounts[fa.id] = d
-                    onChange()
-                }))
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .accessibilityIdentifier("importAccounts.balance.\(index)")
+                HStack(spacing: 8) {
+                    if BalanceUpdate.allowsNegative(details.type) {
+                        // The decimal pad has no minus key: a card's or loan's credit, or an overdraft
+                        // (same control as Update Balances; the plan still stores −owe exactly).
+                        Button {
+                            let shown = balanceText(fa, details).trimmingCharacters(in: .whitespaces)
+                            setBalanceText(shown.hasPrefix("-") ? String(shown.dropFirst()) : "-" + shown, fa, details)
+                        } label: {
+                            Image(systemName: "plusminus")
+                                .frame(minWidth: 32, minHeight: 32)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Toggle negative")
+                        .accessibilityHint(owes ? "A negative amount owed is a credit" : "A negative balance is an overdraft")
+                        .accessibilityIdentifier("importAccounts.sign.\(index)")
+                    }
+                    TextField("Optional", text: Binding(get: { balanceText(fa, details) },
+                                                        set: { setBalanceText($0, fa, details) }))
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityIdentifier("importAccounts.balance.\(index)")
+                }
             }
             if let line = plan.newAccounts.first(where: { $0.fileAccountId == fa.id }) {
                 Text(line.balanceToday == nil
@@ -553,6 +786,19 @@ struct ImportAccountsView: View {
                     .accessibilityIdentifier("importAccounts.balanceNote.\(index)")
             }
         }
+    }
+
+    private func balanceText(_ fa: ImportFileAccount, _ details: ImportNewAccount) -> String {
+        balanceTexts[fa.id] ?? details.balanceToday.map { Money.editingText(for: $0) } ?? ""
+    }
+
+    /// "Balance today" / "What you owe today" as typed; a lone "-" (± on an empty field) is no amount yet.
+    private func setBalanceText(_ text: String, _ fa: ImportFileAccount, _ details: ImportNewAccount) {
+        balanceTexts[fa.id] = text
+        var d = choices.newAccounts[fa.id] ?? details
+        d.balanceToday = text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Money.parse(text)
+        choices.newAccounts[fa.id] = d
+        onChange()
     }
 
     private func edit(_ fa: ImportFileAccount, _ change: (inout ImportNewAccount) -> Void) {
@@ -572,6 +818,8 @@ struct ImportCategoriesView: View {
     @Binding var choices: ImportChoices
     let categories: [FinanceCore.Category]
     let canCreate: Bool
+    /// An app's export: unmatched categories are created unless changed. A mapped layout: only on choice.
+    var createsByDefault = true
     let onChange: () -> Void
 
     private func path(_ c: FinanceCore.Category) -> String {
@@ -593,13 +841,27 @@ struct ImportCategoriesView: View {
 
     var body: some View {
         List {
+            // A mapped file never creates by default (its categories may be a bank's): one action does it on request.
+            let creatable = plan.fileCategories.filter { target($0) == .none && $0.note == nil }
+            if canCreate && !createsByDefault && !creatable.isEmpty {
+                Section {
+                    Button("Create all \(creatable.count) as new categories") {
+                        for fc in creatable { choices.categoryTargets[fc.id] = .create }
+                        onChange()
+                    }
+                    .accessibilityIdentifier("importCategories.createAll")
+                } footer: {
+                    Text("Only the ones not matched to yours. You can still change each one below.")
+                }
+            }
             Section {
                 ForEach(Array(plan.fileCategories.enumerated()), id: \.element.id) { index, fc in
                     row(fc, index: index)
                 }
             } footer: {
                 Text("Matched by name to your categories; obvious pairs are suggested and their rows go to the review queue. "
-                     + (canCreate ? "The rest are created, as in the app you used before." : "The rest stay uncategorised."))
+                     + (canCreate && createsByDefault ? "The rest are created, as in the app you used before."
+                        : canCreate ? "The rest stay uncategorised unless you choose Create." : "The rest stay uncategorised."))
             }
         }
         .navigationTitle("Categories")
@@ -660,5 +922,48 @@ struct ImportCategoriesView: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// MERCH1: the names "Clean up names" changes, as they will be imported; tap one for the file's text.
+struct ImportNamesView: View {
+    let names: [ImportPlan.CleanedName]
+    let cleans: Bool
+    @State private var shown: Set<String> = []
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Array(names.enumerated()), id: \.element.id) { index, name in
+                    Button {
+                        if shown.contains(name.id) { shown.remove(name.id) } else { shown.insert(name.id) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(cleans ? name.cleaned : name.original)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text(ImportText.plural(name.rowCount, "row"))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if shown.contains(name.id) {
+                                Text(cleans ? "From your file: \(name.original)" : "Cleaned up: \(name.cleaned)")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("importNames.original.\(index)")
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("importNames.row.\(index)")
+                }
+            } footer: {
+                Text(cleans ? "Tap a name to see the file's text. Turn Clean up names off to import the file's text."
+                     : "Tap a name to see how it would be cleaned up.")
+            }
+        }
+        .navigationTitle("Names")
     }
 }

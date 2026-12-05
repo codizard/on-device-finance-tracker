@@ -1,0 +1,8 @@
+date,name,amount,status,category,parent category,excluded,tags,type,account,account mask,note,recurring
+2025-09-02,Blue Bottle,4.50,posted,Coffee,Food,false,,regular,Chase Sapphire,1234,,
+2025-09-05,Payment Thank You,-250.00,posted,,,false,,internal transfer,Chase Sapphire,1234,,
+2025-09-05,Chase Credit Card Payment,250.00,posted,,,false,,internal transfer,Checking,5678,,
+2025-09-07,Amazon Refund,-19.99,posted,Shopping,,false,,regular,Chase Sapphire,1234,,
+2025-09-09,Rent split with roommate,-600.00,posted,Rent,Housing,true,,regular,Checking,5678,,
+2025-09-28,Shell,40.00,pending,Gas,Transportation,false,,regular,Chase Sapphire,1234,,
+2025-09-15,Acme Corp,-2500.00,posted,Paycheck,Income,false,work,income,Checking,5678,payday,

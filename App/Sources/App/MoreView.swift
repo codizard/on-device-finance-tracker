@@ -4,7 +4,7 @@ import SwiftData
 /// More's destinations. Value-based (`NavigationLink(value:)` + `.navigationDestination(for:)`), so
 /// the More stack's path is plain data in `RootView` and new screens can be pushed by value.
 enum MoreRoute: Hashable {
-    case accounts, categories, recurring, reports, importExport, settings
+    case accounts, categories, recurring, reports, importExport, settings, bankAlerts, desktop, reminders
 }
 
 /// "More" tab: secondary destinations. Pushed inside the More tab's NavigationStack (RootView).
@@ -48,10 +48,15 @@ struct MoreView: View {
             case .reports: ReportsView()
             case .importExport: ImportExportView()
             case .settings: SettingsView()
+            case .bankAlerts: BankAlertsView()
+            case .desktop: DesktopView()
+            case .reminders: RemindersSettingsView()
             }
         }
         // Account screens pushed from Accounts (and Settings → Accounts) by value.
         .accountDestinations()
+        // MOVE1: Import / Export's "Move from another app" checklist and its "Check my move".
+        .moveDestinations()
     }
 }
 

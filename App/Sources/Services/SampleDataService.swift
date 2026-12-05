@@ -131,7 +131,12 @@ struct SampleDataService {
     /// - A sample account that the user's own transactions or rules still use is kept (and
     ///   un-flagged) instead of being deleted out from under that data.
     static func clear(context: ModelContext) throws {
+        // A data operation: a running automatic backup is cancelled, none starts (AB-16).
+        let hold = DataOperationGate.shared.begin()
+        defer { hold.end() }
         ImportService.clearUndo()   // before anything changes (IMP-GR-10, IMP-GR-16)
+        BudgetImportService.clearUndo()
+        BudgetSuggestionService.clearUndo()   // BUDSUG1: the same rule
         let accounts = try context.fetch(FetchDescriptor<AccountRecord>())
         let transactions = try context.fetch(FetchDescriptor<TransactionRecord>())
         let rules = try context.fetch(FetchDescriptor<RecurringRuleRecord>())

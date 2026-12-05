@@ -1,0 +1,8 @@
+"Account","Flag","Date","Payee","Category Group/Category","Category Group","Category","Memo","Outflow","Inflow","Cleared"
+"Checking","","09/01/2025","Starting Balance","Inflow: Ready to Assign","Inflow","Ready to Assign","",$0.00,$1000.00,"Reconciled"
+"Checking","Red","09/02/2025","Trader Joe's","Everyday: Groceries","Everyday","Groceries","Split (1/2) food",$30.00,$0.00,"Cleared"
+"Checking","","09/02/2025","Trader Joe's","Everyday: Household","Everyday","Household","Split (2/2) soap",$5.00,$0.00,"Cleared"
+"Checking","","09/05/2025","Transfer : Visa","","","","",$200.00,$0.00,"Cleared"
+"Visa","","09/05/2025","Transfer : Checking","","","","",$0.00,$200.00,"Cleared"
+"Checking","","09/15/2025","Acme Corp","Inflow: Ready to Assign","Inflow","Ready to Assign","",$0.00,$2500.00,"Cleared"
+"Visa","","09/20/2025","REI","Fun: Gear","Fun","Gear","refund",$0.00,$20.00,"Cleared"

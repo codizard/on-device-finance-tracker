@@ -14,8 +14,16 @@ public struct MonthSummary: Hashable, Sendable {
 /// Net worth split for captions ("Investment values as of Sep 1", PORTFOLIO.md §4.2).
 public struct NetWorthSummary: Hashable, Sendable {
     public var total: Decimal
+    /// Checking, savings, cards, cash, other (and a type from a newer build, read as Other).
     public var cashAndCredit: Decimal
     public var investments: Decimal
+    /// A3 (§5.4, ACC-26): the Property and Loans sections' subtotals (a loan's is negative).
+    public var property: Decimal = 0
+    public var loans: Decimal = 0
+    /// "Assets $A · Debts −$D" (§5.4): Σ of the positive balances and Σ of the negative ones (≤ 0) —
+    /// a card owing money and an overdraft are debts too. `assets + debts == total`.
+    public var assets: Decimal = 0
+    public var debts: Decimal = 0
     /// The oldest anchor date among the non-archived value-tracked accounts that have a value.
     public var oldestValueDate: Date?
     /// Non-archived value-tracked accounts with no value yet (shown with the old formula).
@@ -23,12 +31,41 @@ public struct NetWorthSummary: Hashable, Sendable {
     public var investmentAccounts: Int
 }
 
+/// The sections of the Accounts page and the Dashboard Accounts card (§7.1, ACC-26), in this order.
+public enum NetWorthSection: String, CaseIterable, Hashable, Sendable {
+    case cashAndCredit
+    case investments
+    case property
+    case loans
+
+    public static func of(_ account: Account) -> NetWorthSection {
+        switch account.type {
+        case .investment: return .investments
+        case .property: return .property
+        case .loan: return .loans
+        case .checking, .savings, .creditCard, .cash, .other: return .cashAndCredit
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .cashAndCredit: return "Cash & credit"
+        case .investments: return "Investments"
+        case .property: return "Property"
+        case .loans: return "Loans"
+        }
+    }
+}
+
 public enum Balances {
-    /// Balance of one account. Ordinary accounts: openingBalance + income − expense − transfersOut
-    /// + transfersIn (a negative credit-card balance is the amount owed). A value-tracked account
-    /// with a recorded value on or before `asOf`'s day: that value + transactions dated after its
-    /// day (PORTFOLIO.md §4.2); without one, the ordinary formula. `asOf` (inclusive) limits to past
-    /// transactions. `valuations` and `calendar` are required so no call site can forget them.
+    /// Balance of one account (ACCOUNTS_NET_WORTH.md §5.2, generalising PORTFOLIO.md §4.2): the latest
+    /// recorded point of the account's FAMILY (`Account.valuationFamily`: values for an investment
+    /// account, balance updates for every other) on or before `asOf`'s day + transactions dated after
+    /// that day; without one, the ordinary formula openingBalance + income − expense − transfersOut
+    /// + transfersIn (a negative credit-card balance is the amount owed). Points of the other family
+    /// are kept and never used (rule 3: stale values never anchor a checking account). `asOf`
+    /// (inclusive) limits to past transactions. `valuations` and `calendar` are required so no call
+    /// site can forget them.
     public static func balance(of account: Account, transactions: [Transaction], valuations: [Valuation],
                                calendar: Calendar, asOf: Date? = nil) -> Decimal {
         balances(accounts: [account], transactions: transactions, valuations: valuations,
@@ -42,8 +79,8 @@ public enum Balances {
         /// First instant whose transactions count, per anchored account.
         var countsFrom: [UUID: Date] = [:]
         for a in accounts {
-            if a.isValueTracked,
-               let anchor = ValueHistory.anchor(accountId: a.id, valuations: valuations, asOf: asOf, calendar: calendar) {
+            if let anchor = ValueHistory.anchor(accountId: a.id, family: a.valuationFamily, valuations: valuations,
+                                                asOf: asOf, calendar: calendar) {
                 result[a.id] = anchor.valuation.value
                 countsFrom[a.id] = anchor.nextDayStart
             } else {
@@ -88,16 +125,54 @@ public enum Balances {
         for a in active {
             let b = map[a.id] ?? 0
             s.total += b
-            guard a.isValueTracked else { s.cashAndCredit += b; continue }
+            if b > 0 { s.assets += b } else { s.debts += b }
+            switch NetWorthSection.of(a) {
+            case .cashAndCredit: s.cashAndCredit += b; continue
+            case .property: s.property += b; continue
+            case .loans: s.loans += b; continue
+            case .investments: break
+            }
             s.investments += b
             s.investmentAccounts += 1
-            if let anchor = ValueHistory.anchor(accountId: a.id, valuations: valuations, asOf: asOf, calendar: calendar) {
+            if let anchor = ValueHistory.anchor(accountId: a.id, family: .value, valuations: valuations, asOf: asOf,
+                                                calendar: calendar) {
                 s.oldestValueDate = min(s.oldestValueDate ?? anchor.valuation.date, anchor.valuation.date)
             } else {
                 s.accountsWithoutValue += 1
             }
         }
         return s
+    }
+
+    /// `ids` ordered by balance, most money first; debts (negative balances) last. Equal balances keep
+    /// their order in `ids` (the list order). An id without a balance counts as 0. Display order
+    /// only: nothing is stored.
+    public static func orderedByBalance(_ ids: [UUID], balances: [UUID: Decimal]) -> [UUID] {
+        ids.enumerated()
+            .sorted { a, b in
+                let x = balances[a.element] ?? 0, y = balances[b.element] ?? 0
+                if x != y { return x > y }
+                return a.offset < b.offset
+            }
+            .map(\.element)
+    }
+
+    /// The date of each account's latest transaction (as from- or to-account) before `before`
+    /// (exclusive; nil = no limit), for "Last transaction Oct 21" on an account row. Accounts with no such
+    /// transaction have no entry. A future-dated transaction is not an update: pass the start of
+    /// tomorrow.
+    public static func latestTransactionDates(transactions: [Transaction], before: Date? = nil) -> [UUID: Date] {
+        var result: [UUID: Date] = [:]
+        func note(_ id: UUID, _ date: Date) {
+            if let current = result[id], current >= date { return }
+            result[id] = date
+        }
+        for t in transactions {
+            if let before, t.date >= before { continue }
+            note(t.accountId, t.date)
+            if let to = t.toAccountId { note(to, t.date) }
+        }
+        return result
     }
 
     /// Income/expense for the calendar month containing `month`. Transfers are excluded.

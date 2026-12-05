@@ -359,4 +359,26 @@ final class PositionsImportPlanTests: XCTestCase {
                                     existing: [], calendar: cal, now: now)
         XCTAssertEqual(f.sourceRaw, "positionsFile")
     }
+
+    /// ACC-GR-16: a positions import of a day replaces only that day's VALUE. A balance update of the
+    /// same account and day (an account whose type changed) is never replaced, compared or counted:
+    /// the import inserts a new value and no holdings of the update are deleted.
+    func testSameDayBalanceUpdateIsNeverReplaced() throws {
+        let balancePoint = valuation(brokerage, day, -1_203.10, source: Valuation.balanceSource)
+        let plan = make(targets(.existing(accountId: brokerage.id)), valuations: [balancePoint])
+        XCTAssertTrue(plan.canImport)
+        XCTAssertEqual(plan.valuationUpdates, [])
+        XCTAssertEqual(plan.valuationInserts.count, 1)
+        XCTAssertNotEqual(plan.valuationInserts[0].id, balancePoint.id)
+        XCTAssertEqual(plan.valuationInserts[0].sourceRaw, Valuation.positionsFileSource)
+        XCTAssertNil(plan.entries[0].replaced)
+        XCTAssertNil(plan.entries[0].newerValuation)
+        XCTAssertEqual(plan.holdingDeleteIds, [])
+        // With a value that day too: exactly the value is replaced.
+        let valuePoint = valuation(brokerage, day, 70_000, source: Valuation.positionsFileSource)
+        let both = make(targets(.existing(accountId: brokerage.id)), valuations: [balancePoint, valuePoint],
+                        holdings: holdings(of: valuePoint, 2))
+        XCTAssertEqual(both.valuationUpdates.map(\.id), [valuePoint.id])
+        XCTAssertEqual(both.holdingDeleteIds.count, 2)
+    }
 }

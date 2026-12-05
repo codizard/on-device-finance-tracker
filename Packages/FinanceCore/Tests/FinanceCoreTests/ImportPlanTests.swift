@@ -340,6 +340,65 @@ final class ImportPlanTests: XCTestCase {
         XCTAssertEqual(plan.openingBalanceChanges, [])
     }
 
+    /// ACC-37 (N7): "What you owe today" stores −owe exactly; a typed negative is a credit (+), never
+    /// −abs(owe) as I1a did.
+    func testOweTypedNegativeIsACredit() throws {
+        let plan = F.plan(try mintText(), .mint) { c, fa in c.newAccounts[fa[0].id]?.balanceToday = F.dec("-25") }
+        let card = try XCTUnwrap(plan.newAccounts.first { $0.account.name == "Chase Sapphire" })
+        XCTAssertEqual(card.balanceToday, 25, "owing −$25.00 is a $25.00 credit")
+        XCTAssertEqual(card.account.openingBalance, F.dec("25") - F.dec("325.88"))
+        XCTAssertEqual(Balances.balance(of: card.account, transactions: plan.transactions, valuations: [], calendar: F.calendar), 25)
+    }
+
+    /// ACC-17 / ACC-GR-13 (N9): Keep today's balance is neither offered nor applied for an account
+    /// with a balance update ("anchored") — its balance follows the update, so moving the opening
+    /// balance would only rewrite the past. Lead decision (safest): ANY balance update anchors, also
+    /// one dated before every imported row. A value-family point on a checking account (unused)
+    /// doesn't anchor: offered as today. The preview says which rows don't change today's balance.
+    func testKeepTodaysBalanceNeverForAnchoredAccounts() throws {
+        let (base, checking, text) = keepFixture()
+        func update(_ y: Int, _ m: Int, _ d: Int, _ value: Decimal, source: String = Valuation.balanceSource) -> Valuation {
+            Valuation(accountId: checking.id, date: F.day(y, m, d), value: value, sourceRaw: source,
+                      createdAt: F.day(y, m, d), updatedAt: F.day(y, m, d))
+        }
+        for (label, points) in [("update after the rows", [update(2025, 10, 10, 777)]),
+                                ("update before every row", [update(2025, 8, 1, 50)])] {
+            var existing = base
+            existing.valuations = points
+            let plan = F.plan(text, .monarch, existing: existing) { c, fa in
+                c.targets[fa.first { $0.name == "Old Savings" }!.id] = .skip
+                c.keepTodaysBalance[checking.id] = true      // even when "on" was chosen before
+            }
+            XCTAssertEqual(plan.balanceLines, [], "\(label): not offered")
+            XCTAssertEqual(plan.openingBalanceChanges, [], "\(label): not applied")
+            let line = try XCTUnwrap(plan.anchoredLines.first, label)
+            XCTAssertEqual(line.accountId, checking.id)
+            XCTAssertEqual(plan.anchoredLines.count, 1)
+            let after = F.applied(plan, to: existing)
+            XCTAssertEqual(after.accounts.first { $0.id == checking.id }?.openingBalance, 1000, "\(label): opening untouched")
+            if label == "update after the rows" {
+                XCTAssertEqual(line.rowsBefore, 2, "Employer Sep 1 and Grocer Oct 5 are inside the Oct 10 update")
+                XCTAssertEqual(line.rowsAfter, 0)
+                XCTAssertEqual(Balances.balance(of: checking, transactions: after.transactions, valuations: points,
+                                                calendar: F.calendar), 777, "today's balance doesn't move")
+            } else {
+                XCTAssertEqual(line.rowsBefore, 0)
+                XCTAssertEqual(line.rowsAfter, 2)
+            }
+        }
+        // A stale VALUE on the checking account is not a balance update: offered as today.
+        var stale = base
+        stale.valuations = [update(2025, 10, 10, 50_000, source: Valuation.manualSource)]
+        let offered = F.plan(text, .monarch, existing: stale) { c, fa in c.targets[fa.first { $0.name == "Old Savings" }!.id] = .skip }
+        XCTAssertEqual(offered.balanceLines.count, 1)
+        XCTAssertEqual(offered.anchoredLines, [])
+        XCTAssertEqual(offered.openingBalanceChanges.map(\.to), [-2200])
+        // The stale-preview fingerprint sees a new balance update.
+        var changed = base
+        changed.valuations = [update(2025, 10, 10, 777)]
+        XCTAssertNotEqual(base.fingerprint, changed.fingerprint)
+    }
+
     // MARK: Review flags (IMP-29)
 
     func testReviewFlags() throws {

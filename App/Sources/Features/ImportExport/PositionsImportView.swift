@@ -120,6 +120,17 @@ struct PositionsImportPreviewView: View {
                     }
                     skippedAndWarnings
                 }
+                if !file.footnotes.isEmpty {
+                    // I4 part 2a (OFX): investment transactions not imported, no cost basis, a mixed file's bank part.
+                    Section {
+                        ForEach(file.footnotes, id: \.self) { note in
+                            Text(note)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("positions.footnotes")
+                }
             }
             .navigationTitle("Import Positions")
             .navigationBarTitleDisplayMode(.inline)
@@ -289,8 +300,10 @@ struct PositionsImportPreviewView: View {
 
     /// "Fidelity …5678 · Individual" (only the last 4 characters of an account number are shown).
     private func accountTitle(_ fileAccount: PositionsFileAccount) -> String {
-        let broker = file.preset == .generic ? "Account" : file.preset.displayName
+        let broker = file.preset == .generic || file.preset == .ofx ? "Account" : file.preset.displayName
         let name = fileAccount.fileAccountName
+        // OFX (I4 part 2a): the reader names it "<FI ORG> …5678" already.
+        if file.preset == .ofx, !name.isEmpty { return name }
         // A Generic file whose account column is a name ("401k Plan") has no number to mask.
         if !name.isEmpty && fileAccount.fileAccountId == name { return name }
         let id = [broker, fileAccount.maskedId].filter { !$0.isEmpty }.joined(separator: " ")

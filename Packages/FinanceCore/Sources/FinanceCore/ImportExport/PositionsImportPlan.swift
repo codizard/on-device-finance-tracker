@@ -154,8 +154,11 @@ public struct PositionsImportPlan: Hashable, Sendable {
         for item in pending {
             var entry = item.entry
             let account = item.account
-            let own = valuations.filter { $0.accountId == account.id }
-            let replaced = ValueHistory.existing(accountId: account.id, day: day, valuations: own, calendar: calendar)
+            // Value-family points only (ACC-GR-16): a balance update of that day (an account whose
+            // type changed) is never replaced, compared or counted.
+            let own = valuations.filter { $0.accountId == account.id && $0.family == .value }
+            let replaced = ValueHistory.existing(accountId: account.id, family: .value, day: day, valuations: own,
+                                                 calendar: calendar)
             var valuation = ValueHistory.upsert(value: entry.total, day: day, accountId: account.id, note: nil,
                                                 source: Valuation.positionsFileSource, existing: own,
                                                 calendar: calendar, now: now)
@@ -173,7 +176,8 @@ public struct PositionsImportPlan: Hashable, Sendable {
                     entry.facts.append("Replaces the value \(PositionsCSV.money(replaced.value)) you entered for \(when)")
                 }
             }
-            if let latest = ValueHistory.anchor(accountId: account.id, valuations: own, asOf: nil, calendar: calendar)?.valuation,
+            if let latest = ValueHistory.anchor(accountId: account.id, family: .value, valuations: own, asOf: nil,
+                                                calendar: calendar)?.valuation,
                calendar.startOfDay(for: latest.date) > calendar.startOfDay(for: day) {
                 entry.newerValuation = latest
                 entry.factItems.append(.olderThan(day: latest.date))
@@ -258,7 +262,7 @@ public struct PositionsImportPlan: Hashable, Sendable {
     public static func defaultAccountName(_ fileAccount: PositionsFileAccount, preset: PositionsPreset) -> String {
         let name = MerchantSuggester.collapse(fileAccount.fileAccountName)
         if !name.isEmpty { return name }
-        let broker = preset == .generic ? "Investments" : preset.displayName
+        let broker = preset == .generic || preset == .ofx ? "Investments" : preset.displayName
         return fileAccount.maskedId.isEmpty ? broker : "\(broker) \(fileAccount.maskedId)"
     }
 
@@ -277,7 +281,11 @@ public struct PositionsImportPlan: Hashable, Sendable {
 
     /// The note an imported valuation gets when its note is empty.
     public static func noteText(_ preset: PositionsPreset) -> String {
-        preset == .generic ? "Imported from a positions file" : "Imported from \(preset.displayName) file"
+        switch preset {
+        case .generic: return "Imported from a positions file"
+        case .ofx: return "Imported from an OFX file"
+        default: return "Imported from \(preset.displayName) file"
+        }
     }
 
     static func shortDay(_ date: Date, calendar: Calendar) -> String {

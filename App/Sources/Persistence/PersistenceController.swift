@@ -58,10 +58,14 @@ enum PersistenceController {
     // MARK: - Store generation (Guardrail GR-13: an older build never opens a newer store)
 
     /// The generation of the stored schema this build writes. 0.2 = 2, 0.3 = 3, portfolio P1 (0.4) = 4,
-    /// P2a = 5 (builds before 5 wrote no marker). BUMP IT with every stored-schema change, together
-    /// with the `# storeGeneration:` header of `App/MigrationFixtures/schema.txt` (`SchemaTripwireTests`
-    /// fails until both match). Never lower it.
-    static let storeGeneration = 5
+    /// P2a = 5 (builds before 5 wrote no marker), Accounts & net worth A2 = 6 (balance updates: stored
+    /// points gain a meaning older builds don't know — they refuse instead of showing old-formula
+    /// balances, ACCOUNTS_NET_WORTH.md §6 / ACC-GR-19), A3 = 7 (`AccountRecord.institution` and the
+    /// `loan` / `property` types with their kinds, ACC-GR-9), A4 = 8 (the valuation sources `balanceScreenshot` /
+    /// `valueScreenshot`: a new stored raw value always bumps, ACC-GR-9). BUMP IT with every stored-schema change,
+    /// together with the `# storeGeneration:` header of `App/MigrationFixtures/schema.txt`
+    /// (`SchemaTripwireTests` fails until both match). Never lower it.
+    static let storeGeneration = 8
 
     /// UserDefaults key holding the highest generation that has opened the on-disk store.
     /// PINNED (Guardrail GR-9): renaming it makes every older build forget the marker and open (and
@@ -157,7 +161,7 @@ enum StoreOpenError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .writtenByNewerVersion(found, supported):
-            return "The data store was written by a newer version of My Private Tally (store generation \(found); this version supports up to \(supported))."
+            return "The data store was written by a newer version of Finance Tracker (store generation \(found); this version supports up to \(supported))."
         }
     }
 }

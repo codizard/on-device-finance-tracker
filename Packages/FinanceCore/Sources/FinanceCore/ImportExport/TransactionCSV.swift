@@ -34,6 +34,12 @@ public enum TransactionCSV {
     /// Category is `Parent > Child` for children; tags are `;`-joined; amounts are positive.
     public static func export(transactions: [Transaction], accounts: [Account], categories: [Category],
                               calendar: Calendar = defaultCalendar) -> String {
+        CSVCodec.encode(rows(transactions: transactions, accounts: accounts, categories: categories, calendar: calendar))
+    }
+
+    /// The export's rows as text, header first (the CSV and the workbook's Transactions sheet, XLSX1).
+    public static func rows(transactions: [Transaction], accounts: [Account], categories: [Category],
+                            calendar: Calendar = defaultCalendar) -> [[String]] {
         let accountNames = Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         let byId = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func categoryPath(_ id: UUID?) -> String {
@@ -55,7 +61,7 @@ public enum TransactionCSV {
                 t.tags.joined(separator: ";"),
             ])
         }
-        return CSVCodec.encode(rows)
+        return rows
     }
 
     static func splitTags(_ s: String, separators: String) -> [String] {
@@ -69,18 +75,29 @@ public enum TransactionCSV {
 
     static func guessAccountType(_ name: String) -> AccountType { guessAccount(name).type }
 
-    /// Type (and for investments the kind) of an account an import creates, from its name. Only
-    /// new accounts: an import never changes an existing one (PORT-GR-16).
-    static func guessAccount(_ name: String) -> (type: AccountType, kind: InvestmentKind?) {
+    /// Type (and for investments / loans the kind) of an account an import creates, from its name.
+    /// Only new accounts: an import never changes an existing one (PORT-GR-16, ACC-GR-13).
+    /// Loans (A3, ACC-28) only from WHOLE words — "mortgage", "heloc", "loan(s)" — so "Loandepot" and
+    /// "Home Depot Card" are not loans; "auto"/"car" → auto, "student" → student, else other. A loan
+    /// word wins over a card issuer ("Discover Student Loans"). Property is never guessed (too vague).
+    static func guessAccount(_ name: String) -> (type: AccountType, kind: InvestmentKind?, loanKind: LoanKind?) {
         let n = name.lowercased()
-        if ["credit", "card", "visa", "mastercard", "amex", "american express", "discover"].contains(where: n.contains) {
-            return (.creditCard, nil)
-        }
-        if n.contains("saving") { return (.savings, nil) }
-        if n.contains("checking") { return (.checking, nil) }
-        if n.contains("cash") || n.contains("wallet") { return (.cash, nil) }
-        // Whole words for the short new ones ("hsa", "roth", "529"), so "Marshall's" stays other.
         let words = Set(n.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+        if words.contains("mortgage") { return (.loan, nil, .mortgage) }
+        if words.contains("heloc") { return (.loan, nil, .heloc) }
+        if words.contains("loan") || words.contains("loans") {
+            if words.contains("auto") || words.contains("car") { return (.loan, nil, .auto) }
+            if words.contains("student") { return (.loan, nil, .student) }
+            if words.contains("personal") { return (.loan, nil, .personal) }
+            return (.loan, nil, .other)
+        }
+        if ["credit", "card", "visa", "mastercard", "amex", "american express", "discover"].contains(where: n.contains) {
+            return (.creditCard, nil, nil)
+        }
+        if n.contains("saving") { return (.savings, nil, nil) }
+        if n.contains("checking") { return (.checking, nil, nil) }
+        if n.contains("cash") || n.contains("wallet") { return (.cash, nil, nil) }
+        // Whole words for the short new ones ("hsa", "roth", "529"), so "Marshall's" stays other.
         let kind: InvestmentKind?
         if ["401k", "401(k)", "403b", "403(b)"].contains(where: n.contains) { kind = .retirement401k }
         else if words.contains("roth") { kind = .rothIRA }
@@ -89,8 +106,8 @@ public enum TransactionCSV {
         else if ["crypto", "coinbase", "bitcoin"].contains(where: n.contains) { kind = .crypto }
         else if n.contains("ira") { kind = .ira }
         else if n.contains("brokerage") { kind = .brokerage }
-        else if n.contains("invest") { kind = nil; return (.investment, nil) }
-        else { return (.other, nil) }
-        return (.investment, kind)
+        else if n.contains("invest") { kind = nil; return (.investment, nil, nil) }
+        else { return (.other, nil, nil) }
+        return (.investment, kind, nil)
     }
 }

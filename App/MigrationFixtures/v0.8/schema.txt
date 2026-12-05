@@ -1,0 +1,99 @@
+# Stored schema written by v0.8 code (commit d99ff02, accounts & net worth A4 balances from a screenshot, store generation 8). Never edit.
+AccountRecord.createdAt: Date
+AccountRecord.id: UUID
+AccountRecord.institution: String
+AccountRecord.investmentKindRaw: String
+AccountRecord.isArchived: Bool
+AccountRecord.isSample: Bool
+AccountRecord.name: String
+AccountRecord.openingBalance: NSDecimal
+AccountRecord.ownerRaw: String
+AccountRecord.positionsImportKey: String
+AccountRecord.sortOrder: Int
+AccountRecord.typeRaw: String
+AppSettingsRecord.appLockEnabled: Bool
+AppSettingsRecord.createdAt: Date
+AppSettingsRecord.currencyCode: String
+AppSettingsRecord.hasSeededDefaults: Bool
+AppSettingsRecord.id: UUID
+AppSettingsRecord.lastUsedAccountId: Optional<UUID> optional
+AppSettingsRecord.lastUsedCategoryId: Optional<UUID> optional
+AppSettingsRecord.partnerName: String
+BudgetRecord.categoryId: UUID
+BudgetRecord.createdAt: Date
+BudgetRecord.id: UUID
+BudgetRecord.isSample: Bool
+BudgetRecord.monthlyLimit: NSDecimal
+CategoryRecord.colorHex: String
+CategoryRecord.id: UUID
+CategoryRecord.isArchived: Bool
+CategoryRecord.name: String
+CategoryRecord.parentId: Optional<UUID> optional
+CategoryRecord.sortOrder: Int
+CategoryRecord.symbolName: String
+HoldingRecord.accountId: UUID
+HoldingRecord.costBasisText: String
+HoldingRecord.createdAt: Date
+HoldingRecord.id: UUID
+HoldingRecord.isSample: Bool
+HoldingRecord.kindRaw: String
+HoldingRecord.name: String
+HoldingRecord.priceText: String
+HoldingRecord.quantityText: String
+HoldingRecord.sortOrder: Int
+HoldingRecord.symbol: String
+HoldingRecord.valuationId: UUID
+HoldingRecord.value: NSDecimal
+RecurringRuleRecord.accountId: UUID
+RecurringRuleRecord.amount: NSDecimal
+RecurringRuleRecord.categoryId: Optional<UUID> optional
+RecurringRuleRecord.endDate: Optional<Date> optional
+RecurringRuleRecord.frequencyJSON: String
+RecurringRuleRecord.id: UUID
+RecurringRuleRecord.isActive: Bool
+RecurringRuleRecord.isSample: Bool
+RecurringRuleRecord.lastProcessedDate: Optional<Date> optional
+RecurringRuleRecord.merchant: String
+RecurringRuleRecord.modeRaw: String
+RecurringRuleRecord.name: String
+RecurringRuleRecord.startDate: Date
+RecurringRuleRecord.toAccountId: Optional<UUID> optional
+RecurringRuleRecord.typeRaw: String
+TransactionRecord.accountId: UUID
+TransactionRecord.amount: NSDecimal
+TransactionRecord.categoryId: Optional<UUID> optional
+TransactionRecord.createdAt: Date
+TransactionRecord.date: Date
+TransactionRecord.id: UUID
+TransactionRecord.isSample: Bool
+TransactionRecord.merchant: String
+TransactionRecord.needsReview: Bool
+TransactionRecord.notes: String
+TransactionRecord.receiptCreatedAt: Optional<Date> optional
+TransactionRecord.receiptFileName: Optional<String> optional
+TransactionRecord.receiptId: Optional<UUID> optional
+TransactionRecord.receiptOCRText: Optional<String> optional
+TransactionRecord.recurringRuleId: Optional<UUID> optional
+TransactionRecord.tags: Array<String>
+TransactionRecord.toAccountId: Optional<UUID> optional
+TransactionRecord.typeRaw: String
+TransactionRecord.updatedAt: Date
+ValuationRecord.accountId: UUID
+ValuationRecord.createdAt: Date
+ValuationRecord.date: Date
+ValuationRecord.id: UUID
+ValuationRecord.isSample: Bool
+ValuationRecord.note: String
+ValuationRecord.sourceRaw: String
+ValuationRecord.updatedAt: Date
+ValuationRecord.value: NSDecimal
+Enum AccountOwner: me,partner,joint
+Enum AccountType: checking,savings,creditCard,cash,investment,other,loan,property
+Enum FrequencyUnit: day,week,month
+Enum HoldingKind: security,cash,pending
+Enum InvestmentKind: brokerage,retirement401k,ira,rothIRA,hsa,plan529,crypto,other
+Enum LoanKind: mortgage,auto,student,heloc,personal,other
+Enum PropertyKind: home,vehicle,other
+Enum RecurrenceMode: autoCreate,remind
+Enum TransactionType: expense,income,transfer
+Enum ValuationSource: manual,positionsFile,valuesFile,balance,balanceScreenshot,valueScreenshot

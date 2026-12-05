@@ -15,6 +15,9 @@ struct AmountField: View {
     var currencyCode: String = Money.defaultCurrencyCode
     var allowsNegative: Bool = false
     var prominent: Bool = false
+    /// Shown while the field is empty (e.g. "0"); nil = the title. The value itself starts empty, so
+    /// there is nothing to delete before typing (F1).
+    var placeholder: String? = nil
 
     @State private var text: String = ""
     /// Prominent style follows Dynamic Type from these default point sizes.
@@ -42,7 +45,7 @@ struct AmountField: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            TextField(title, text: $text)
+            TextField(placeholder ?? title, text: $text)
                 .keyboardType(.decimalPad)
                 .font(prominent ? .system(size: prominentFontSize, weight: .bold, design: .rounded) : .body)
                 .minimumScaleFactor(0.5)
@@ -69,8 +72,10 @@ struct AmountField: View {
         }
     }
 
-    private var currencySymbol: String {
-        // The symbol of the configured currency as written in the current locale ("$", "€", "CA$").
+    private var currencySymbol: String { Self.currencySymbol(for: currencyCode) }
+
+    /// The symbol of the configured currency as written in the current locale ("$", "€", "CA$").
+    static func currencySymbol(for currencyCode: String) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.locale = .current

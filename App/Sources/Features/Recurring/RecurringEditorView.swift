@@ -57,17 +57,20 @@ struct RecurringEditorView: View {
     /// Set before deleting so the body stops reading the rule while the sheet dismisses.
     @State private var isDeleting = false
 
-    init(rule: RecurringRuleRecord?) {
+    /// `prefill` (new rules only): the fields of a rule built elsewhere (SUBS1 "Set up as recurring"
+    /// from a detected subscription), shown for the user to check; nothing is saved until Save.
+    init(rule: RecurringRuleRecord?, prefill: RecurringRule? = nil) {
         self.rule = rule
-        let domain = rule?.toDomain()
+        let template = rule == nil ? prefill : nil
+        let domain = rule?.toDomain() ?? template
         let frequency = domain?.frequency ?? .monthly
-        _name = State(initialValue: rule?.name ?? "")
-        _type = State(initialValue: rule?.transactionType ?? .expense)
-        _amount = State(initialValue: rule?.amount)
-        _merchant = State(initialValue: rule?.merchant ?? "")
-        _categoryId = State(initialValue: rule?.categoryId)
-        _accountId = State(initialValue: rule?.accountId)
-        _toAccountId = State(initialValue: rule?.toAccountId)
+        _name = State(initialValue: rule?.name ?? template?.name ?? "")
+        _type = State(initialValue: rule?.transactionType ?? template?.type ?? .expense)
+        _amount = State(initialValue: rule?.amount ?? template?.amount)
+        _merchant = State(initialValue: rule?.merchant ?? template?.merchant ?? "")
+        _categoryId = State(initialValue: rule?.categoryId ?? template?.categoryId)
+        _accountId = State(initialValue: rule?.accountId ?? template?.accountId)
+        _toAccountId = State(initialValue: rule?.toAccountId ?? template?.toAccountId)
         _frequencyChoice = State(initialValue: FrequencyChoice(frequency))
         // Most common US payroll pattern by default: the 15th and the last day.
         let days = frequency.semiMonthlyDays ?? (15, 31)
@@ -80,13 +83,15 @@ struct RecurringEditorView: View {
             _customEvery = State(initialValue: 1)
             _customUnit = State(initialValue: .month)
         }
-        let start = rule?.startDate ?? Date()
+        let start = rule?.startDate ?? template?.startDate ?? Date()
         _startDate = State(initialValue: start)
         _hasEndDate = State(initialValue: rule?.endDate != nil)
         _endDate = State(initialValue: rule?.endDate ?? start)
         // New rules default to "Remind me": never move money without the user opting in.
-        _mode = State(initialValue: rule?.mode ?? .remind)
+        _mode = State(initialValue: rule?.mode ?? template?.mode ?? .remind)
         _isActive = State(initialValue: rule?.isActive ?? true)
+        // A prefilled category is the template's choice: never replaced by the income suggestion.
+        _categoryWasPicked = State(initialValue: template?.categoryId != nil)
     }
 
     // MARK: Income default

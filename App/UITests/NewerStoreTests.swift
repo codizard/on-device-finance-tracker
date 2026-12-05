@@ -9,7 +9,7 @@ final class NewerStoreTests: FinanceUITestCase {
         launch(newerStore: true)
         wait(id("newerStore.title"), timeout: 10)
         XCTAssertEqual(id("newerStore.message").label,
-                       "Nothing has been changed. Your data was saved by a newer version of My Private Tally. Install that version to open it.")
+                       "Nothing has been changed. Your data was saved by a newer version of Finance Tracker. Install that version to open it.")
         // Nothing else: no tabs, no onboarding, no buttons (so nothing that could reset the store).
         XCTAssertEqual(app.tabBars.count, 0)
         XCTAssertEqual(app.buttons.count, 0, "the refusal screen offers no action")

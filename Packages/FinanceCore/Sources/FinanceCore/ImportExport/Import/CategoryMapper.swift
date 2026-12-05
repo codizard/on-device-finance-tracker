@@ -115,14 +115,20 @@ public enum CategoryMapper {
     /// this description (same type), else the keyword guess (expenses only) — both suggestions.
     public static func bankGuess(description: String, type: TransactionType, history: [Transaction],
                                  categories: [Category]) -> UUID? {
-        let folded = MerchantSuggester.normalize(description)
-        if !folded.isEmpty,
-           let last = history.filter({ $0.type == type && $0.categoryId != nil && MerchantSuggester.normalize($0.merchant) == folded })
-               .max(by: { $0.date < $1.date }), let id = last.categoryId, categories.contains(where: { $0.id == id && !$0.isArchived }) {
-            return id
-        }
+        if let id = bankHistory(description: description, type: type, history: history, categories: categories) { return id }
         guard type == .expense else { return nil }
         return CategoryGuesser.guess(merchant: description, categories: categories.filter { !$0.isArchived })?.categoryId
+    }
+
+    /// Rule (5)'s first step: the category of the user's latest row with this description (same type).
+    public static func bankHistory(description: String, type: TransactionType, history: [Transaction],
+                                   categories: [Category]) -> UUID? {
+        let folded = MerchantSuggester.normalize(description)
+        guard !folded.isEmpty,
+              let last = history.filter({ $0.type == type && $0.categoryId != nil && MerchantSuggester.normalize($0.merchant) == folded })
+                  .max(by: { $0.date < $1.date }), let id = last.categoryId,
+              categories.contains(where: { $0.id == id && !$0.isArchived }) else { return nil }
+        return id
     }
 
     // MARK: - Synonym tables (rule 3)
@@ -166,6 +172,26 @@ public enum CategoryMapper {
             ("Travel & Vacation", "Travel"), ("Entertainment & Recreation", "Entertainment"),
             ("Health & Wellness", "Healthcare"), ("Medical", "Healthcare"), ("Dentist", "Healthcare"),
         ])
-        return ["mint": mint, "monarch": monarch]
+        // I3 bank categories (rule 5: a bank's guess, suggested ✨, never created). Only unambiguous pairs.
+        let chase = table([
+            ("Food & Drink", "Food"), ("Groceries", "Food > Groceries"), ("Gas", "Transportation > Gas"),
+            ("Shopping", "Shopping"), ("Travel", "Travel"), ("Entertainment", "Entertainment"),
+            ("Health & Wellness", "Healthcare"), ("Automotive", "Transportation"),
+        ])
+        let amex = table([
+            ("Restaurant-Restaurant", "Food > Restaurants"), ("Merchandise & Supplies-Groceries", "Food > Groceries"),
+            ("Transportation-Fuel", "Transportation > Gas"), ("Travel-Airline", "Travel"), ("Travel-Lodging", "Travel"),
+            ("Entertainment-Associations", "Entertainment"),
+        ])
+        let capitalOne = table([
+            ("Dining", "Food > Restaurants"), ("Grocery", "Food > Groceries"), ("Entertainment", "Entertainment"),
+            ("Airfare", "Travel"), ("Lodging", "Travel"), ("Health Care", "Healthcare"), ("Utilities", "Housing > Utilities"),
+        ])
+        let discover = table([
+            ("Restaurants", "Food > Restaurants"), ("Supermarkets", "Food > Groceries"), ("Gasoline", "Transportation > Gas"),
+            ("Medical Services", "Healthcare"),
+        ])
+        return ["mint": mint, "monarch": monarch, "chaseCard": chase, "amex": amex, "capitalOne": capitalOne,
+                "discover": discover]
     }()
 }

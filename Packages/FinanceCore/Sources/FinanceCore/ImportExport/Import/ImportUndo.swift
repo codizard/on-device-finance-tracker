@@ -18,9 +18,14 @@ public struct ImportAccountSnapshot: Codable, Hashable, Sendable {
     public var ownerRaw: String
     public var investmentKindRaw: String
     public var positionsImportKey: String
+    /// A3 (ACC-19): part of "unchanged" — an account the import created whose bank name the user set
+    /// afterwards is KEPT by Undo (Guardrails review). A record written before A3 has no key: it reads
+    /// as "" (what every account had then), so existing `importUndo` records still decode.
+    public var institution: String
 
     public init(id: UUID, name: String, typeRaw: String, openingBalance: Decimal, isArchived: Bool, sortOrder: Int,
-                isSample: Bool, createdAt: Date, ownerRaw: String, investmentKindRaw: String, positionsImportKey: String) {
+                isSample: Bool, createdAt: Date, ownerRaw: String, investmentKindRaw: String, positionsImportKey: String,
+                institution: String = "") {
         self.id = id
         self.name = name
         self.typeRaw = typeRaw
@@ -32,14 +37,36 @@ public struct ImportAccountSnapshot: Codable, Hashable, Sendable {
         self.ownerRaw = ownerRaw
         self.investmentKindRaw = investmentKindRaw
         self.positionsImportKey = positionsImportKey
+        self.institution = institution
     }
 
-    /// As written by an import (never sample).
+    /// As written by an import (never sample). The type verbatim (ACC-GR-10).
     public init(_ a: Account) {
-        self.init(id: a.id, name: a.name, typeRaw: a.type.rawValue, openingBalance: a.openingBalance,
+        self.init(id: a.id, name: a.name, typeRaw: a.typeRaw, openingBalance: a.openingBalance,
                   isArchived: a.isArchived, sortOrder: a.sortOrder, isSample: false, createdAt: a.createdAt,
                   ownerRaw: a.owner.rawValue, investmentKindRaw: a.investmentKindRaw,
-                  positionsImportKey: a.positionsImportKey)
+                  positionsImportKey: a.positionsImportKey, institution: a.institution)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, typeRaw, openingBalance, isArchived, sortOrder, isSample, createdAt, ownerRaw, investmentKindRaw
+        case positionsImportKey, institution
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        typeRaw = try c.decode(String.self, forKey: .typeRaw)
+        openingBalance = try c.decode(String.self, forKey: .openingBalance)
+        isArchived = try c.decode(Bool.self, forKey: .isArchived)
+        sortOrder = try c.decode(Int.self, forKey: .sortOrder)
+        isSample = try c.decode(Bool.self, forKey: .isSample)
+        createdAt = try c.decode(Double.self, forKey: .createdAt)
+        ownerRaw = try c.decode(String.self, forKey: .ownerRaw)
+        investmentKindRaw = try c.decode(String.self, forKey: .investmentKindRaw)
+        positionsImportKey = try c.decode(String.self, forKey: .positionsImportKey)
+        institution = try c.decodeIfPresent(String.self, forKey: .institution) ?? ""
     }
 }
 

@@ -475,18 +475,13 @@ struct TransactionEntryView: View {
         }
     }
 
-    /// "Already saved on Oct 4" (the year too when it isn't this year). The amount and merchant are
-    /// the fields right above it.
+    /// "Already saved on Oct 4" (`DuplicateWarning`). The amount and merchant are the fields right above it.
     private func alreadySavedText(_ duplicate: FinanceCore.Transaction) -> String {
-        let sameYear = Calendar.current.isDate(duplicate.date, equalTo: Date(), toGranularity: .year)
-        let style = sameYear ? Date.FormatStyle.dateTime.month(.abbreviated).day()
-                             : Date.FormatStyle.dateTime.month(.abbreviated).day().year()
-        return "Already saved on \(duplicate.date.formatted(style))"
+        DuplicateWarning.alreadySaved(duplicate)
     }
 
-    /// " in Sam's Visa": where to find it (it may be under another person's filter).
     private static func duplicateAccountSuffix(_ duplicate: FinanceCore.Transaction, accounts: [AccountRecord]) -> String {
-        accounts.first { $0.id == duplicate.accountId }.map { " in \($0.name)" } ?? ""
+        DuplicateWarning.accountSuffix(duplicate, accounts: accounts)
     }
 
     /// Saved transactions that look like this one (`FinanceCore.DuplicateFinder`).
@@ -931,23 +926,11 @@ struct TransactionEntryView: View {
                                                       toAccountId: finalToAccountId, date: date, notes: cleanNotes,
                                                       tags: tags, receipt: receipt), now: now)
         } else {
-            modelContext.insert(TransactionRecord(
-                date: date,
-                amount: amount,
-                typeRaw: type.rawValue,
-                categoryId: finalCategoryId,
-                merchant: cleanMerchant,
-                accountId: accountId,
-                toAccountId: finalToAccountId,
-                notes: cleanNotes,
-                receiptId: receipt?.id,
-                receiptFileName: receipt?.fileName,
-                receiptCreatedAt: receipt?.createdAt,
-                receiptOCRText: receipt?.ocrText,
-                tags: tags,
-                createdAt: now,
-                updatedAt: now
-            ))
+            // The one insert for a new transaction (shared with Open on Desktop, DESKTOP1).
+            TransactionEditing.addNew(.init(amount: amount, type: type, categoryId: finalCategoryId,
+                                            merchant: cleanMerchant, accountId: accountId,
+                                            toAccountId: finalToAccountId, date: date, notes: cleanNotes,
+                                            tags: tags, receipt: receipt), in: modelContext, now: now)
         }
 
         // "Remember recent choices".
@@ -978,13 +961,7 @@ struct TransactionEntryView: View {
     // MARK: Helpers
 
     static func message(for error: ValidationError) -> String {
-        switch error {
-        case .nonPositiveAmount: return "The amount must be greater than zero."
-        case .transferMissingDestination: return "Choose the account the transfer goes to."
-        case .transferToSameAccount: return "A transfer needs two different accounts."
-        case .transferHasCategory: return "Transfers can't have a category."
-        case .destinationOnNonTransfer: return "Only transfers have a destination account."
-        }
+        TransactionEditing.message(for: error)
     }
 
     /// "groceries, #Trip,  , trip" -> ["groceries", "Trip"]: trimmed, leading "#" dropped,

@@ -1,5 +1,8 @@
 # Requirements — Themes and a configurable Dashboard
 
+> **Status 2026-10-24 — shipped:** Iteration A themes (6f4489c), Iteration B configurable Dashboard
+> (c2d2342); decisions as built in `PRODUCT.md`. Still open: Home Screen widgets (§8, a later option).
+
 Status: **approved for implementation** · 2026-10-12 · Author: feature PM (requirements only, no
 code) · Reviewed: lead PM, 2026-10-12 (§10)
 User request: "Add themes to the app — dark ones for example. See what other apps support. Then

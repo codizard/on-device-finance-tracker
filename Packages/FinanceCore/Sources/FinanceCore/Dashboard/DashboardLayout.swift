@@ -3,21 +3,37 @@ import Foundation
 /// The Dashboard's cards. Raw values are stored (UserDefaults `dashboardLayout`) and pinned (GR-9):
 /// never rename or reuse one. The order of the cases is the default layout (DASH-10).
 public enum DashboardCard: String, CaseIterable, Sendable {
-    case review, scanReceipt, month, comparison, upcoming, topCategories, accounts, investments
+    case review, scanReceipt, month, comparison, upcoming, topCategories, accounts, investments, performance, cashAhead, subscriptions, whatChanged, household
 
     /// The review card is the only way to the review queue: always first, never hidden (DASH-5).
     public var isPinned: Bool { self == .review }
 
+    /// Shown in the default layout, and when a stored layout doesn't have it yet. Portfolio P3's
+    /// Performance card is optional: off until the user turns it on in Edit Dashboard (calm; most
+    /// households have no positions file with a cost basis). FORECAST1's Cash ahead card is optional
+    /// too (calm: a projection is something to look at on purpose, not every day), and so is SUBS1's
+    /// Subscriptions card, and INSIGHT1's What changed card (Spending vs last month already shows
+    /// the category movers by default), and HOUSE1's Household card (it shows only once a partner is
+    /// named, and is a look at both people on purpose).
+    public var isShownByDefault: Bool {
+        self != .performance && self != .cashAhead && self != .subscriptions && self != .whatChanged && self != .household
+    }
+
     public var displayName: String {
         switch self {
         case .review: return "To review"
-        case .scanReceipt: return "Scan Receipt"
+        case .scanReceipt: return "Add & Scan Receipt"
         case .month: return "This month"
         case .comparison: return "Spending vs last month"
         case .upcoming: return "Upcoming"
         case .topCategories: return "Top spending"
         case .accounts: return "Accounts"
         case .investments: return "Investments"
+        case .performance: return "Investment performance"
+        case .cashAhead: return "Cash ahead"
+        case .subscriptions: return "Subscriptions"
+        case .whatChanged: return "What changed"
+        case .household: return "Household"
         }
     }
 
@@ -27,6 +43,11 @@ public enum DashboardCard: String, CaseIterable, Sendable {
         case .review: return "Always shown when something needs a check"
         case .comparison: return "Shows once you have transactions"
         case .investments: return "Shows once you have an investment account"
+        case .performance: return "Shows once you have holdings from a positions file"
+        case .cashAhead: return "Shows once you have a checking, savings or cash account"
+        case .subscriptions: return "Shows once a recurring charge is found"
+        case .whatChanged: return "Shows after three months of history"
+        case .household: return "Shows once your partner's name is set"
         default: return nil
         }
     }
@@ -38,7 +59,8 @@ public enum DashboardCard: String, CaseIterable, Sendable {
 ///   but kept in place when written, so a downgrade then upgrade loses nothing. So are fields of an
 ///   entry this version doesn't know, and array elements it can't read at all.
 /// - A known card missing from storage (added in a later version) appears at its default position
-///   (after the nearest card that precedes it in the default order), shown.
+///   (after the nearest card that precedes it in the default order), shown — hidden when the card is
+///   off by default (`isShownByDefault`, P3's Performance card).
 /// - Duplicate known ids: the first wins (duplicate unknown ids are kept, they aren't ours to judge).
 ///   `review` is always first and shown.
 /// - Undecodable data reads as the default. This type never writes anything: callers store
@@ -99,7 +121,7 @@ public struct DashboardLayout: Equatable, Sendable {
     public private(set) var entries: [Entry]
 
     public static var `default`: DashboardLayout {
-        DashboardLayout(normalizing: DashboardCard.allCases.map { Entry(id: $0.rawValue, shown: true) })
+        DashboardLayout(normalizing: DashboardCard.allCases.map { Entry(id: $0.rawValue, shown: $0.isShownByDefault) })
     }
 
     public init(normalizing raw: [Entry]) {
@@ -110,7 +132,7 @@ public struct DashboardLayout: Equatable, Sendable {
         for (index, card) in order.enumerated() where !seen.contains(card.rawValue) {
             let predecessor = order[..<index].reversed().first { p in list.contains { $0.card == p } }
             let at = predecessor.flatMap { p in list.firstIndex { $0.card == p } }.map { $0 + 1 } ?? 0
-            list.insert(Entry(id: card.rawValue, shown: true), at: at)
+            list.insert(Entry(id: card.rawValue, shown: card.isShownByDefault), at: at)
             seen.insert(card.rawValue)
         }
         // The review card: first and shown (its unknown fields are kept).
@@ -196,12 +218,13 @@ public struct DashboardLayout: Equatable, Sendable {
         [("Move up", -1), ("Move down", 1)].filter { canMove(card, by: $0.1) }.map { (name: $0.0, offset: $0.1) }
     }
 
-    /// Reset to Default (DASH-4): default order, every card shown. Unknown and unreadable entries keep
-    /// their slots (a downgrade then upgrade still loses nothing).
+    /// Reset to Default (DASH-4): default order, every card shown but those off by default. Unknown
+    /// and unreadable entries keep their slots (a downgrade then upgrade still loses nothing).
     public mutating func resetToDefault() {
         apply(DashboardCard.allCases.filter { !$0.isPinned })
-        for i in entries.indices where entries[i].card != nil {
-            entries[i].shown = true
+        for i in entries.indices {
+            guard let card = entries[i].card else { continue }
+            entries[i].shown = card.isShownByDefault
             entries[i].otherFields["shown"] = nil
         }
     }

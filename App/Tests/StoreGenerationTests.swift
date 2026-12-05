@@ -83,32 +83,32 @@ final class StoreGenerationTests: XCTestCase {
     }
 
     func testCurrentGenerationIsPinned() {
-        XCTAssertEqual(PersistenceController.storeGeneration, 5, "0.2=2, 0.3=3, P1=4, P2a=5; bump only with a schema change")
+        XCTAssertEqual(PersistenceController.storeGeneration, 8, "0.2=2, 0.3=3, P1=4, P2a=5, A2=6, A3=7, A4=8; bump only with a schema change")
     }
 
-    /// A store opened by a newer build (generation 6) is refused with the clear error, BEFORE
+    /// A store opened by a newer build (generation 9) is refused with the clear error, BEFORE
     /// SwiftData opens it: every file is byte-identical afterwards (not opened, not migrated), and the
-    /// marker is left at 6.
+    /// marker is left at 9.
     func testNewerStoreIsRefusedAndLeftByteIdentical() throws {
         try writeStore()
-        defaults.set(6, forKey: key)
+        defaults.set(9, forKey: key)
         let before = try snapshot()
         XCTAssertFalse(before.isEmpty)
         XCTAssertNotNil(before["/FinanceTracker.store"])
 
         XCTAssertThrowsError(try PersistenceController.openSharedStore(inMemory: false, storeURL: storeURL, defaults: defaults)) {
-            XCTAssertEqual($0 as? StoreOpenError, .writtenByNewerVersion(found: 6, supported: 5))
+            XCTAssertEqual($0 as? StoreOpenError, .writtenByNewerVersion(found: 9, supported: 8))
         }
         // The default (app) entry point refuses the same way.
         XCTAssertThrowsError(try PersistenceController.openOnDiskStore(storeURL: storeURL, defaults: defaults))
 
         XCTAssertEqual(try snapshot(), before, "a refused store must not be touched at all")
-        XCTAssertEqual(defaults.integer(forKey: key), 6, "the newer marker is never lowered")
+        XCTAssertEqual(defaults.integer(forKey: key), 9, "the newer marker is never lowered")
         XCTAssertEqual(try transactionCount(), 1)
     }
 
-    /// No marker (a store from before generation 5, or none yet) and generation 5 open normally and
-    /// record 5.
+    /// No marker (a store from before generation 5, or none yet) and generation 8 open normally and
+    /// record 8.
     func testMissingOrCurrentGenerationOpensAndRecordsCurrent() throws {
         try writeStore()
         XCTAssertNil(defaults.object(forKey: key))
@@ -116,36 +116,39 @@ final class StoreGenerationTests: XCTestCase {
             let container = try PersistenceController.openSharedStore(inMemory: false, storeURL: storeURL, defaults: defaults)
             XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<TransactionRecord>()), 1)
         }
-        XCTAssertEqual(defaults.object(forKey: key) as? Int, 5)
+        XCTAssertEqual(defaults.object(forKey: key) as? Int, 8)
 
         try autoreleasepool {
             let container = try PersistenceController.openSharedStore(inMemory: false, storeURL: storeURL, defaults: defaults)
             XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<TransactionRecord>()), 1)
         }
-        XCTAssertEqual(defaults.object(forKey: key) as? Int, 5)
+        XCTAssertEqual(defaults.object(forKey: key) as? Int, 8)
 
-        // A brand-new install (no store file yet) also opens and records 5.
+        // A brand-new install (no store file yet) also opens and records 8.
         let fresh = folder.appendingPathComponent("fresh.store")
         defaults.removeObject(forKey: key)
         _ = try PersistenceController.openSharedStore(inMemory: false, storeURL: fresh, defaults: defaults)
-        XCTAssertEqual(defaults.object(forKey: key) as? Int, 5)
+        XCTAssertEqual(defaults.object(forKey: key) as? Int, 8)
     }
 
-    /// A lower recorded generation (an older build that already had the marker) opens and is raised.
+    /// A lower recorded generation (an older build that already had the marker: A3 = 7, A2 = 6, P2a … I2/A1 = 5,
+    /// P1 = 4) opens and is raised to 8 (from then on those builds refuse it, GR-13).
     func testOlderGenerationOpensAndIsRaised() throws {
-        try writeStore()
-        defaults.set(4, forKey: key)
-        try autoreleasepool {
-            let container = try PersistenceController.openSharedStore(inMemory: false, storeURL: storeURL, defaults: defaults)
-            XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<TransactionRecord>()), 1)
+        for older in [7, 6, 5, 4] {
+            try writeStore()
+            defaults.set(older, forKey: key)
+            try autoreleasepool {
+                let container = try PersistenceController.openSharedStore(inMemory: false, storeURL: storeURL, defaults: defaults)
+                XCTAssertGreaterThanOrEqual(try ModelContext(container).fetchCount(FetchDescriptor<TransactionRecord>()), 1)
+            }
+            XCTAssertEqual(defaults.integer(forKey: key), 8, "\(older) is raised to 8")
         }
-        XCTAssertEqual(defaults.integer(forKey: key), 5)
     }
 
     /// The Log Expense intent's path refuses too: clear message, nothing written, store byte-identical.
     func testLogExpenseRefusesNewerStoreAndWritesNothing() throws {
         try writeStore()
-        defaults.set(6, forKey: key)
+        defaults.set(9, forKey: key)
         let before = try snapshot()
 
         let message = QuickExpenseLogger.log(amount: 9.99, merchant: "Coffee") {
@@ -156,11 +159,11 @@ final class StoreGenerationTests: XCTestCase {
         XCTAssertTrue(message.contains("Nothing has been changed"), message)
 
         XCTAssertEqual(try snapshot(), before, "the intent must not open or write a newer store")
-        XCTAssertEqual(defaults.integer(forKey: key), 6)
+        XCTAssertEqual(defaults.integer(forKey: key), 9)
         XCTAssertEqual(try transactionCount(), 1)
 
         // Control: the same path on a current store logs the expense.
-        defaults.set(5, forKey: key)
+        defaults.set(8, forKey: key)
         let logged = QuickExpenseLogger.log(amount: 9.99, merchant: "Coffee") {
             try PersistenceController.openSharedStore(inMemory: false, storeURL: storeURL, defaults: defaults)
         }

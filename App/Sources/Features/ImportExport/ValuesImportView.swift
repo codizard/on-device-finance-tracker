@@ -9,6 +9,13 @@ import FinanceCore
 struct PendingValuesImport: Identifiable {
     let id = UUID()
     let read: ValuesImportService.ReadResult
+    /// I2 (IMP-46): the wide-sheet layout the values were read with — remembered after the import
+    /// (IMP-34), shown in the preview with Change. nil for a long values file.
+    var layout: ImportLayout? = nil
+    /// The layout was remembered from an earlier import (not chosen just now).
+    var layoutRemembered = false
+    /// The bytes read (Change re-reads them with another layout).
+    var file: ImportService.PickedFile? = nil
 }
 
 enum ValuesImportFlow {
@@ -24,6 +31,21 @@ enum ValuesImportFlow {
 
     static func presetName(_ preset: ValuesPreset) -> String {
         preset == .monarchBalances ? "Monarch balances (best known layout)" : preset.displayName
+    }
+
+    /// "Values sheet (each column is an account)".
+    static func layoutName(_ layout: ImportLayout) -> String {
+        layout.kind == .valuesByDate ? "Values sheet (each column is a date)" : "Values sheet (each column is an account)"
+    }
+
+    /// "Your layout from Oct 16 · each column is an account · dates day first · 1 left out: Total".
+    static func layoutDetail(_ layout: ImportLayout, remembered: Bool) -> String {
+        var parts = [remembered ? "Your layout from \(layout.savedDate.formatted(.dateTime.month(.abbreviated).day()))" : "Your layout"]
+        parts.append(layout.kind == .valuesByDate ? "each column is a date" : "each column is an account")
+        if let order = layout.dateOrder { parts.append(order == .dayFirst ? "dates day first" : "dates month first") }
+        if layout.decimalMark == .comma { parts.append("decimal comma") }
+        if !layout.skipped.isEmpty { parts.append("left out: \(layout.skipped.joined(separator: ", "))") }
+        return parts.joined(separator: " · ")
     }
 
     /// Reads the file (once, in place) for the preview. Writes nothing.
@@ -44,6 +66,8 @@ enum ValuesImportFlow {
 struct ValuesImportPreviewView: View {
     let pending: PendingValuesImport
     let onImported: (String) -> Void
+    /// I2: read the sheet's columns differently (the mapping screen, prefilled with this layout).
+    var onChangeLayout: (() -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -55,14 +79,16 @@ struct ValuesImportPreviewView: View {
     /// Lines whose file value the user chose (default: none — keep yours).
     @State private var useFile: Set<Int>
     /// New accounts the user switched off (by `NewAccount.id`).
-    @State private var skippedNew: Set<String> = []
+    /// nil = the defaults: new accounts that look like bank or loan accounts start off (I2 review).
+    @State private var chosenSkippedNew: Set<String>?
     @State private var showSkipped = false
     @State private var showAdditions = false
     @State private var importError: String?
 
-    init(pending: PendingValuesImport, onImported: @escaping (String) -> Void) {
+    init(pending: PendingValuesImport, onImported: @escaping (String) -> Void, onChangeLayout: (() -> Void)? = nil) {
         self.pending = pending
         self.onImported = onImported
+        self.onChangeLayout = onChangeLayout
         _useFile = State(initialValue: ValuesImportFlow.defaultUseFile())
     }
 
@@ -76,11 +102,14 @@ struct ValuesImportPreviewView: View {
         let plan = ValuesImportPlan.make(file: file, accounts: domainAccounts,
                                          valuations: valuations.filter { !$0.isGone }.toDomain(),
                                          holdings: holdings.filter { !$0.isGone }.toDomain(), calendar: calendar)
-        let changes = plan.changes(useFileFor: useFile, skippedNewAccounts: skippedNew, accounts: domainAccounts,
-                                   calendar: calendar, now: Date())
+        let skippedNew = chosenSkippedNew ?? plan.defaultSkippedNewAccounts
+        // A sample value isn't "yours" (backlog 7): the wording says "sample data", and one the file has
+        // too becomes yours on Import.
+        let sampleIds = Set(valuations.filter { $0.isSample && !$0.isGone }.map(\.id))
+        let changes = plan.changes(useFileFor: useFile, skippedNewAccounts: skippedNew, sampleIds: sampleIds,
+                                   accounts: domainAccounts, calendar: calendar, now: Date())
         let groups = plan.additionGroups(skippedNewAccounts: skippedNew)
         let archived = Set(domainAccounts.filter(\.isArchived).map(\.id))
-        let sampleIds = Set(valuations.filter { $0.isSample && !$0.isGone }.map(\.id))
         NavigationStack {
             Form {
                 Section {
@@ -91,7 +120,7 @@ struct ValuesImportPreviewView: View {
                             Text("Line \(row.row): \(row.reason)").font(.footnote).foregroundStyle(.secondary)
                         }
                     } else {
-                        Text(plan.summary(skippedNewAccounts: skippedNew))
+                        Text(plan.summary(skippedNewAccounts: skippedNew, sampleIds: sampleIds))
                             .accessibilityIdentifier("valuesImport.summary")
                         if !plan.skipped.isEmpty {
                             Text("\(plan.skipped.count) line\(plan.skipped.count == 1 ? "" : "s") skipped")
@@ -99,9 +128,22 @@ struct ValuesImportPreviewView: View {
                         }
                     }
                 } header: {
-                    Text("\(ValuesImportFlow.presetName(file.preset)) · \(pending.read.fileName)").textCase(nil)
+                    Text("\(pending.layout.map(ValuesImportFlow.layoutName) ?? ValuesImportFlow.presetName(file.preset)) · "
+                         + pending.read.fileName).textCase(nil)
                 } footer: {
                     if file.rows.isEmpty { Text("Nothing was imported.") }
+                }
+
+                if let layout = pending.layout {
+                    Section {
+                        Text(ValuesImportFlow.layoutDetail(layout, remembered: pending.layoutRemembered))
+                            .font(.footnote)
+                            .accessibilityIdentifier("valuesImport.layout")
+                        if let onChangeLayout {
+                            Button("Read the sheet differently…") { onChangeLayout() }
+                                .accessibilityIdentifier("valuesImport.changeLayout")
+                        }
+                    }
                 }
 
                 if let importError {
@@ -112,11 +154,11 @@ struct ValuesImportPreviewView: View {
                 }
 
                 if !groups.isEmpty { additionsSection(groups, archived: archived) }
-                if !plan.newAccounts.isEmpty { newAccountsSection(plan) }
+                if !plan.newAccounts.isEmpty { newAccountsSection(plan, skippedNew: skippedNew) }
                 if !plan.differences.isEmpty { differencesSection(plan, sampleIds: sampleIds) }
                 if !plan.skipped.isEmpty { skippedSection(plan) }
                 if !file.rows.isEmpty && changes.isEmpty,
-                   let hint = plan.nothingToChangeHint(useFileFor: useFile, skippedNewAccounts: skippedNew) {
+                   let hint = plan.nothingToChangeHint(useFileFor: useFile, skippedNewAccounts: skippedNew, sampleIds: sampleIds) {
                     // Import is off: say why (by cause) instead of a silent grey button.
                     Section {
                     } footer: {
@@ -161,15 +203,25 @@ struct ValuesImportPreviewView: View {
         }
     }
 
-    private func newAccountsSection(_ plan: ValuesImportPlan) -> some View {
+    private func newAccountsSection(_ plan: ValuesImportPlan, skippedNew: Set<String>) -> some View {
         Section {
             ForEach(Array(plan.newAccounts.enumerated()), id: \.element.id) { index, account in
                 Toggle(isOn: Binding(get: { !skippedNew.contains(account.id) },
-                                     set: { if $0 { skippedNew.remove(account.id) } else { skippedNew.insert(account.id) } })) {
+                                     set: { on in
+                                         var next = skippedNew
+                                         if on { next.remove(account.id) } else { next.insert(account.id) }
+                                         chosenSkippedNew = next
+                                     })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("“\(account.name)” (\(account.kind.uiLabel))")
+                        Text(account.showsGuessedKind(included: !skippedNew.contains(account.id))
+                             ? "“\(account.name)” (\(account.kind.uiLabel))" : "“\(account.name)”")
                         Text("\(account.valueCount) value\(account.valueCount == 1 ? "" : "s") · owner Me")
                             .font(.footnote).foregroundStyle(.secondary)
+                        if account.looksLikeBankOrLoan {
+                            Text("Looks like a bank or loan account: values here are for investments")
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("valuesImport.bankNote.\(index)")
+                        }
                     }
                 }
                 .accessibilityIdentifier("valuesImport.newAccount.\(index)")
@@ -186,7 +238,7 @@ struct ValuesImportPreviewView: View {
         let all = Set(plan.differences.map(\.line))
         let count = plan.differences.count
         return Section {
-            Button(useFile == all ? "Keep yours for all \(count)" : "Use the file's value for all \(count)") {
+            Button(useFile == all ? plan.keepAllTitle(sampleIds: sampleIds) : "Use the file's value for all \(count)") {
                 useFile = useFile == all ? [] : all
             }
             .accessibilityIdentifier("valuesImport.useAll")
@@ -205,9 +257,9 @@ struct ValuesImportPreviewView: View {
                 .accessibilityIdentifier("valuesImport.difference.\(index)")
             }
         } header: {
-            Text("Different from yours (\(count))")
+            Text(plan.differencesHeader(sampleIds: sampleIds))
         } footer: {
-            Text("Each value stays as you have it unless you switch it on to use the file's value.")
+            Text(plan.differencesFooter(sampleIds: sampleIds))
         }
     }
 
@@ -227,6 +279,8 @@ struct ValuesImportPreviewView: View {
     private func runImport(_ changes: ValuesImportPlan.Changes) {
         do {
             let summary = try ValuesImportService.apply(changes, context: modelContext, calendar: calendar)
+            // IMP-34: a sheet layout is remembered only after its values were saved.
+            if let layout = pending.layout { ImportService.rememberLayouts([layout], at: Date()) }
             onImported(summary.resultLine)
             dismiss()
         } catch {
