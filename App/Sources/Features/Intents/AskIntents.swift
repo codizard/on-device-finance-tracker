@@ -15,7 +15,7 @@ import FinanceCore
 struct AskSpentThisMonthIntent: AppIntent {
     static var title: LocalizedStringResource = "How Much Have I Spent This Month"
     static var description = IntentDescription(
-        "Says how much you've spent so far this month and how that compares with this time last month. Optionally for one category or one person. Answered on this iPhone."
+        "Says how much you've spent so far this month and how that compares with this time last month. Optionally for one category or one person. Answered on this device."
     )
     static var openAppWhenRun: Bool = false
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
@@ -50,7 +50,7 @@ struct AskSpentThisMonthIntent: AppIntent {
 struct AskBudgetLeftIntent: AppIntent {
     static var title: LocalizedStringResource = "How Much Is Left in My Budget"
     static var description = IntentDescription(
-        "Says how much is left in a category's budget this month. Answered on this iPhone."
+        "Says how much is left in a category's budget this month. Answered on this device."
     )
     static var openAppWhenRun: Bool = false
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
@@ -81,7 +81,7 @@ struct AskBudgetLeftIntent: AppIntent {
 
 struct AskNetWorthIntent: AppIntent {
     static var title: LocalizedStringResource = "What's My Net Worth"
-    static var description = IntentDescription("Says your net worth (every account). Answered on this iPhone.")
+    static var description = IntentDescription("Says your net worth (every account). Answered on this device.")
     static var openAppWhenRun: Bool = false
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
@@ -102,7 +102,7 @@ struct AskNetWorthIntent: AppIntent {
 
 struct AskAccountBalanceIntent: AppIntent {
     static var title: LocalizedStringResource = "What's My Balance"
-    static var description = IntentDescription("Says the balance of one account. Answered on this iPhone.")
+    static var description = IntentDescription("Says the balance of one account. Answered on this device.")
     static var openAppWhenRun: Bool = false
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
@@ -133,7 +133,7 @@ struct AskAccountBalanceIntent: AppIntent {
 struct AskBillsThisWeekIntent: AppIntent {
     static var title: LocalizedStringResource = "What Bills Are Due This Week"
     static var description = IntentDescription(
-        "Says which bills are due now or in the next 7 days. Answered on this iPhone."
+        "Says which bills are due now or in the next 7 days. Answered on this device."
     )
     static var openAppWhenRun: Bool = false
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
