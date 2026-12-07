@@ -16,14 +16,14 @@ struct BankAlertsView: View {
                     .accessibilityIdentifier("bankAlerts.toggle")
             } footer: {
                 Text(enabled
-                     ? "On: alerts your automations pass to Finance Tracker are added to To review for you to check."
+                     ? "On: alerts your automations pass to My Private Tally are added to To review for you to check."
                      : "Off: the automations add nothing and say so.")
                     .accessibilityIdentifier("bankAlerts.state")
             }
 
             Section {
                 Text("iOS doesn't let any app read other apps' notifications. Instead, your iPhone's own "
-                     + "Shortcuts automations hand a bank's message to Finance Tracker. It is read on this "
+                     + "Shortcuts automations hand a bank's message to My Private Tally. It is read on this "
                      + "iPhone, only the transaction is kept, and it waits in To review until you check it. "
                      + "Codes, balances and declined alerts add nothing.")
                     .font(.subheadline)
@@ -34,7 +34,7 @@ struct BankAlertsView: View {
                 step(1, "Open the Shortcuts app → Automation → New Automation (+).")
                 step(2, "Choose Message. Under Sender, pick your bank's number or contact; or under Message Contains, type a word its alerts use (like \"purchase\").")
                 step(3, "Choose Run Immediately, then Next → New Blank Automation.")
-                step(4, "Add the action \"Add Bank Alert to Review\" (Finance Tracker). Tap Text and choose Shortcut Input.")
+                step(4, "Add the action \"Add Bank Alert to Review\" (My Private Tally). Tap Text and choose Shortcut Input.")
                 step(5, "Tap Done. Repeat for each bank that texts you.")
             } header: {
                 Text("Texts from your bank")

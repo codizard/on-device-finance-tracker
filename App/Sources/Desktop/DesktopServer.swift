@@ -34,7 +34,7 @@ final class DesktopServer: DesktopServing {
     private let identity: SecIdentity
     private let ipv4: String
     private let interface: DesktopInterface
-    private let queue = DispatchQueue(label: "com.shash.financetracker.desktop.server")
+    private let queue = DispatchQueue(label: "com.codizard.financetracker.desktop.server")
     private var listener: NWListener?
     private var pathMonitor: NWPathMonitor?
     private var connections: [Int: Connection] = [:]
@@ -125,7 +125,7 @@ final class DesktopServer: DesktopServing {
 
     static func waitingMessage(_ error: NWError) -> String {
         if case .posix(let code) = error, code == .EPERM || code == .EACCES {
-            return "allow Local Network for Finance Tracker in Settings → Privacy & Security → Local Network."
+            return "allow Local Network for My Private Tally in Settings → Privacy & Security → Local Network."
         }
         return "the Wi-Fi network isn't available (\(error.localizedDescription))."
     }

@@ -10,7 +10,7 @@ final class AutoBackupRetentionUITests: FinanceUITestCase {
     override func setUp() {
         super.setUp()
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("UITestBackups-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("Finance Tracker Backups", isDirectory: true)
+            .appendingPathComponent("My Private Tally Backups", isDirectory: true)
     }
 
     override func tearDown() {

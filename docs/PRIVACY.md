@@ -65,10 +65,10 @@ Nothing else is collected: no device identifiers, no usage data, no crash report
 | The last import's undo note | `UserDefaults` (`importUndo`): ids, counts, file names, created accounts/categories; no file rows; not in backups | iOS default |
 | Remembered import layouts and accounts | `UserDefaults` (`importLayouts`: header names, column numbers, sign, date order, account names switched off in a values sheet; `importAccountMap`: layout id + last 4 → account id); written only after an import; no file rows; not in backups | iOS default |
 | Automatic backup settings | `UserDefaults` (`autoBackupEnabled`, `autoBackupFolderBookmark` — a bookmark of the folder you chose, only usable on this iPhone, `autoBackupStatus` — time, result, folder name and counts of the last backup; no amounts or names); not in backups | iOS default |
-| Automatic backup install id | Keychain, service `com.shash.financetracker.autobackup`, `installId.<n>`: a random UUID, this device only, never synchronised, only ever added; written into each automatic backup's `backup-info.json` | Keychain, available after first unlock |
+| Automatic backup install id | Keychain, service `com.codizard.financetracker.autobackup`, `installId.<n>`: a random UUID, this device only, never synchronised, only ever added; written into each automatic backup's `backup-info.json` | Keychain, available after first unlock |
 | A file iOS handed over (Mail, AirDrop) | `Documents/Inbox/` copy, deleted right after it is read (or at the next launch) | iOS default |
 | Reminder settings and "sent this month" markers (NOTIFY1) | `UserDefaults` (`remindersEnabled`, `remindersBills`, `remindersTimeMinutes`, `remindersDayBefore`, `remindersIncludeAutomatic`, `remindersBudgets`, `remindersReview`; `remindersBudgetHeadsUpSent` — the month and, per budget id, 80 or 100 — no amounts or names); device-only, not in backups. The pending notifications themselves are held by iOS and rebuilt from your data by the app | iOS default |
-| Widget snapshot (WIDGET1) | ONE file `widget-snapshot.json` in the App Group container `group.com.shash.financetracker` (shared only with the app's own widget extension), replaced atomically: this month's spending so far and last month's to the same day, up to three budgets (category name, amount left), net worth, the number of transactions to review, the next bill (its name, amount, date) — display text and numbers only, no merchants, notes, account names or transactions; with App Lock on it holds **no amounts at all**; not in backups | `NSFileProtectionCompleteUntilFirstUserAuthentication`: readable after the first unlock since a restart, so the Lock Screen widget can show it while the iPhone is locked |
+| Widget snapshot (WIDGET1) | ONE file `widget-snapshot.json` in the App Group container `group.com.codizard.financetracker` (shared only with the app's own widget extension), replaced atomically: this month's spending so far and last month's to the same day, up to three budgets (category name, amount left), net worth, the number of transactions to review, the next bill (its name, amount, date) — display text and numbers only, no merchants, notes, account names or transactions; with App Lock on it holds **no amounts at all**; not in backups | `NSFileProtectionCompleteUntilFirstUserAuthentication`: readable after the first unlock since a restart, so the Lock Screen widget can show it while the iPhone is locked |
 
 The SwiftData store is configured with `cloudKitDatabase: .none`, so nothing syncs to iCloud.
 
@@ -121,7 +121,7 @@ the local `FinanceCore` package. DESKTOP1 adds, only in `App/Sources/Desktop/`: 
 Security (the server key, certificate and random codes), CryptoKit (the fingerprint), CoreImage (the QR
 code) and Darwin (`getifaddrs`, the Wi-Fi address); `scripts/verify.sh` fails if any networking API
 appears in any other folder. There are no third-party dependencies and no SDKs. The only
-entitlement beyond the defaults is the App Group `group.com.shash.financetracker` (app and widget
+entitlement beyond the defaults is the App Group `group.com.codizard.financetracker` (app and widget
 extension), which holds nothing but the widget snapshot below. The widget extension's sources
 (`App/Widget/Sources`) and the folder it shares with the app (`App/SharedWithWidget`) are in the
 same automated no-network check (`scripts/verify.sh`).
@@ -270,7 +270,7 @@ notifications. The reminders are **local notifications**: the app itself schedul
 (`UNUserNotificationCenter`) from your own data. There is no push, no server, no Apple Push
 Notification service entitlement, and nothing leaves the iPhone. Only one file of the app talks to the
 notification center (`ReminderService`, checked by `scripts/verify.sh`), and it removes or replaces only
-requests whose identifier starts with `com.shash.financetracker.reminder.`.
+requests whose identifier starts with `com.codizard.financetracker.reminder.`.
 
 What they say: a bill on its due day ("Rent is due today · $1,800", optionally the day before), a
 budget heads-up once at 80 % and once when used up in a month ("Groceries is close to its budget · $412

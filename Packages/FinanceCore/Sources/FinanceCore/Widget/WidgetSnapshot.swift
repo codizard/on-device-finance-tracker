@@ -53,7 +53,7 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
 
     public var version: Int
     public var generatedAt: Date
-    /// App Lock is on: nothing below is filled ("Locked — open Finance Tracker").
+    /// App Lock is on: nothing below is filled ("Locked — open My Private Tally").
     public var isLocked: Bool
     /// Sample data is loaded: the widget labels its numbers "Sample".
     public var isSample: Bool
@@ -70,7 +70,7 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
     public var reviewCount: Int?
     public var nextBill: Bill?
 
-    public static let lockedText = "Locked — open Finance Tracker"
+    public static let lockedText = "Locked — open My Private Tally"
     public static let sampleLabel = "Sample"
 
     public init(version: Int = WidgetSnapshot.currentVersion, generatedAt: Date, isLocked: Bool, isSample: Bool,

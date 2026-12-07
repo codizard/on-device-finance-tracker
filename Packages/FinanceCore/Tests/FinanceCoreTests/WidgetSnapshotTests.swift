@@ -78,7 +78,7 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertTrue(WidgetSnapshotBuilder.build(richInput(locked: false, sample: true)).isSample)
         XCTAssertFalse(WidgetSnapshotBuilder.build(richInput(locked: false, sample: false)).isSample)
         XCTAssertEqual(WidgetSnapshot.sampleLabel, "Sample")
-        XCTAssertEqual(WidgetSnapshot.lockedText, "Locked — open Finance Tracker")
+        XCTAssertEqual(WidgetSnapshot.lockedText, "Locked — open My Private Tally")
     }
 
     func testMonthBoundaries() {

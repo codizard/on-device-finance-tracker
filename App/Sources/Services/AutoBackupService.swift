@@ -36,7 +36,7 @@ enum AutoBackupService {
     static let enabledKey = "autoBackupEnabled"
     static let bookmarkKey = "autoBackupFolderBookmark"
     static let statusKey = "autoBackupStatus"
-    static let keychainService = "com.shash.financetracker.autobackup"
+    static let keychainService = "com.codizard.financetracker.autobackup"
     static let keychainAccountPrefix = "installId."
 
     /// A temp folder is "over" only after this long (B1, AB-23).
@@ -589,7 +589,7 @@ enum AutoBackupService {
 
     static var liveDefaults: UserDefaults {
         #if DEBUG
-        if LaunchOptions.inMemoryStore, let suite = UserDefaults(suiteName: "com.shash.financetracker.UITestAutoBackup") {
+        if LaunchOptions.inMemoryStore, let suite = UserDefaults(suiteName: "com.codizard.financetracker.UITestAutoBackup") {
             return suite
         }
         #endif

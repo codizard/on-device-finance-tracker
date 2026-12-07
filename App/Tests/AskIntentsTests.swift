@@ -3,7 +3,7 @@ import SwiftData
 import FinanceCore
 @testable import FinanceTracker
 
-/// ASK1 "Ask Finance Tracker": each intent's answer is the FinanceCore `AskAnswers` sentence on the
+/// ASK1 "Ask My Private Tally": each intent's answer is the FinanceCore `AskAnswers` sentence on the
 /// store, its numbers are the screens' own (Dashboard, Budgets, Accounts), the intents and their entity
 /// queries write nothing (StoreSnapshot), App Lock answers carry no numbers or names, and a held data
 /// gate / newer store answer without reading.

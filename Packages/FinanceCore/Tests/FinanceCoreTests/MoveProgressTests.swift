@@ -143,7 +143,7 @@ final class MoveProgressTests: XCTestCase {
         let one = MoveProgress.make(accounts: [checking], transactions: Array(rows.suffix(2)), valuations: [], lastImport: nil,
                                     accountMap: nil)
         XCTAssertEqual(one.line(.transactions, calendar: calendar, now: now), "Transactions: 2 imported, Dec 2025")
-        XCTAssertEqual(MoveProgress.sourceName(formatId: "native"), "Finance Tracker")
+        XCTAssertEqual(MoveProgress.sourceName(formatId: "native"), "My Private Tally")
         XCTAssertEqual(MoveProgress.sourceName(formatId: "layout-0123456789abcdef"), "your own layout")
         XCTAssertNil(MoveProgress.sourceName(formatId: "monarchBalances"))
     }

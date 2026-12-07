@@ -34,7 +34,7 @@ enum DesktopNetwork {
         }
         #endif
         let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
-        let queue = DispatchQueue(label: "com.shash.financetracker.desktop.path")
+        let queue = DispatchQueue(label: "com.codizard.financetracker.desktop.path")
         var done = false
         monitor.pathUpdateHandler = { path in
             guard !done else { return }

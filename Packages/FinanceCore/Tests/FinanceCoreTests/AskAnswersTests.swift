@@ -1,7 +1,7 @@
 import XCTest
 @testable import FinanceCore
 
-/// ASK1 "Ask Finance Tracker": the sentence builders (table tests) and that every number is the
+/// ASK1 "Ask My Private Tally": the sentence builders (table tests) and that every number is the
 /// screens' own FinanceCore result (MonthComparison, BudgetCalculator, Balances, RecurrenceEngine).
 final class AskAnswersTests: XCTestCase {
     private let cal: Calendar = {
@@ -115,7 +115,7 @@ final class AskAnswersTests: XCTestCase {
         XCTAssertEqual(AskAnswers.budgetSentence(i, categoryId: groceries.id),
                        "Nothing is left in your Groceries budget this month — $40 of $40 spent.")
         XCTAssertEqual(AskAnswers.budgetSentence(input(history), categoryId: food.id),
-                       "You don't have a budget for Food. Set one in Finance Tracker's Budgets.")
+                       "You don't have a budget for Food. Set one in My Private Tally's Budgets.")
         // The Budgets screen's numbers (whole month, incl. the 20th's $7 Fun).
         let progress = AskAnswers.budgetProgress(i, categoryId: food.id)
         XCTAssertEqual(progress, BudgetCalculator(calendar: cal).progress(for: budgets[0], categories: [food, groceries, fun],
@@ -134,8 +134,8 @@ final class AskAnswersTests: XCTestCase {
                        "Your household's net worth is $154.")
         XCTAssertEqual(AskAnswers.balanceSentence(i, accountId: checking.id), "Your balance in Checking is $-346.")
         XCTAssertEqual(AskAnswers.balanceSentence(i, accountId: card.id), "You owe $25 on Chase Card.")
-        XCTAssertEqual(AskAnswers.balanceSentence(i, accountId: archived.id), "That account isn't in Finance Tracker anymore.")
-        XCTAssertEqual(AskAnswers.balanceSentence(i, accountId: UUID()), "That account isn't in Finance Tracker anymore.")
+        XCTAssertEqual(AskAnswers.balanceSentence(i, accountId: archived.id), "That account isn't in My Private Tally anymore.")
+        XCTAssertEqual(AskAnswers.balanceSentence(i, accountId: UUID()), "That account isn't in My Private Tally anymore.")
         XCTAssertEqual(AskAnswers.balance(i, accountId: checking.id),
                        Balances.balances(accounts: i.accounts, transactions: history, valuations: [], calendar: cal)[checking.id])
     }

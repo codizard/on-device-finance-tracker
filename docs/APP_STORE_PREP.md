@@ -1,67 +1,93 @@
 # App Store launch prep
 
-## Final name and messaging
+## Release identity
 
-- **App name:** My Private Tally
-- **App Store subtitle:** Private money, on your terms (28 characters; within Apple's 30-character limit)
-- **Tagline / promotional text:** Your data never leaves your device.
-- **Bundle identifier:** `com.codizard.financetracker` (keep stable after release)
-- **Internal Xcode target and data-format names:** `FinanceTracker` (kept stable for project and backup compatibility)
+- **App Store name and iPhone display name:** My Private Tally
+- **Bundle identifier:** `com.codizard.financetracker`
+- **Widget bundle identifier:** `com.codizard.financetracker.widget`
+- **App Group:** `group.com.codizard.financetracker` (must be enabled for the developer team)
+- **Subtitle:** Private money, on your terms
+- Keep the internal Xcode target and data-format names (`FinanceTracker`) stable.
 
-The app's display name and user-facing welcome/lock screens now use **My Private Tally**. The tagline
-remains exactly as chosen. App Store Connect limits the separate Subtitle field to 30 characters, so
-the tagline belongs in Promotional Text while the shorter subtitle appears under the name. Apple's
-[App Store Connect reference](https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-compliance-information)
-documents the 30-character name and subtitle limits.
+The bundle ID and related App Group, Keychain, and reminder identifiers have been aligned with the
+launch identity. Do not upload a build until the Apple Developer account confirms that this App ID
+and App Group are available to the intended team. A bundle ID cannot be changed after the first
+build is uploaded to App Store Connect.
 
-## Current status
+## Current readiness
 
-- The iOS Simulator build previously succeeded with Xcode 27.1. This is a compile/build check only;
-  it does not replace a device smoke test, the test suite, or a signed distribution archive.
-- The App Store icon is present at 1024 × 1024 and included in the asset catalog.
-- Apple Developer Program enrollment was previously reported as under review. Confirm its current
-  status before creating the App Store Connect record.
+- The 1024 × 1024 App Store icon is present in the asset catalog.
+- Six draft screenshots are in `design/AppStoreScreenshots/` at 1320 × 2868 pixels. They show the
+  older release candidate and need to be reviewed or recaptured from the final build.
+- `project.yml` is the current project specification and includes the app and widget targets. The
+  generated `FinanceTracker.xcodeproj` is ignored by Git; regenerate it with `xcodegen generate`
+  before building or archiving.
+- A Release iOS Simulator build succeeded for the app and embedded widget. No tests, signed Release
+  archive, or physical-device checks have been run in this release pass.
+- Developer Program enrollment and App Store Connect access must be confirmed in the account.
 
 ## Store listing draft
 
 - **Name:** My Private Tally
 - **Subtitle:** Private money, on your terms
-- **Promotional text:** Your data never leaves your device.
+- **Promotional text:** Private money tracking, kept on your iPhone. Pair a browser on your Wi-Fi only when you choose.
+- **Category:** Finance (confirm in App Store Connect).
 - **Description:**
 
-  Track everyday spending, income, bills, budgets, accounts and investments in one place. Add
-  transactions yourself, scan receipts on your device, or import a file from another finance app.
-  Review spending with clear reports, search and recurring reminders.
+  Keep track of everyday spending, income, bills, budgets, accounts, investments, and household
+  finances in one place. Add transactions, scan receipts on your iPhone, or import supported files
+  from banks and other finance apps. Preview imports and review possible duplicates before saving.
 
-  Your records stay in the app on your device. My Private Tally has no account, bank connection,
-  analytics or app server. Export a CSV or a full backup when you choose. Device backups may include
-  app data, depending on your iPhone backup settings.
+  Set budgets, track recurring bills and subscriptions, and use reports and insights to understand
+  spending and net worth. Clean up merchant names, sort uncategorized transactions, or edit many
+  transactions together.
 
-  **Features**
+  **Private by default**
 
-  - Record expenses, income and transfers
-  - Organize accounts, categories and monthly budgets
-  - Track recurring bills and reminders
-  - Scan receipts with on-device text recognition
-  - Import transactions from supported files
-  - Search transactions and review spending reports
-  - Export transactions or back up and restore your records
-  - Protect the app with Face ID, Touch ID or device passcode
+  - No sign-in, bank connection, advertising, analytics, or developer cloud service.
+  - Your records stay on your iPhone unless you choose to export or back them up to a folder.
+  - Optional Open on Desktop pairs one browser on your Wi-Fi while the feature is open. The
+    connection is encrypted and does not use the internet.
+  - Widgets, reminders, Siri, and Shortcuts use your data on your devices. App Lock hides sensitive
+    amounts from widgets and reminders.
+  - Export transactions as CSV or create a full backup when you choose.
 
-- **Keywords:** Draft after the listing is entered; avoid repeating words already in the title or subtitle.
-- **Category:** Finance (confirm in App Store Connect).
+  My Private Tally is a personal tracking tool. It does not connect to financial institutions or
+  provide financial, investment, tax, or lending services.
 
-## Still needed before submission
+- **Keywords:** Draft after the final title/subtitle are entered; avoid repeating words already in
+  those fields.
+- **Support URL and review contact:** Not set. Choose a public support page with a working contact
+  channel and provide the App Review contact details in App Store Connect.
+- **Privacy policy URL:** `https://codizard.github.io/finance-tracker-privacy/`. The source at
+  `privacy-site/index.html` was updated for the current feature set; verify that this URL serves the
+  current text before submitting.
+- **Privacy answers:** Review the App Privacy questionnaire against the final build and policy.
+  The app has no analytics or developer-hosted data service, but optional user-chosen backups can
+  use iCloud Drive or another Files provider, and Open on Desktop shares data with the paired browser
+  on the local network.
 
-1. Confirm name availability in App Store Connect and complete any desired trademark screening.
-2. The privacy policy is published at
-   <https://codizard.github.io/finance-tracker-privacy/>. Its source page is `privacy-site/index.html`
-   and the longer technical policy remains in `docs/PRIVACY.md`. Add a support contact after one is
-   chosen.
-3. After enrollment approval, finish App Store Connect details: app record, privacy questionnaire,
-   age rating, support contact and URL, review notes, availability and pricing.
-4. **Draft screenshots captured:** `design/AppStoreScreenshots/` contains six 1320 × 2868 simulator
-   captures using in-memory sample data. Review or refresh them against the final release build before
-   uploading to the listing.
-5. Complete a final smoke test on the physical iPhone and run the full test suite, then create and
-   inspect the signed distribution archive before uploading it.
+## Remaining before submission
+
+1. Confirm the Apple Developer Program membership, App Store Connect access, the `com.codizard`
+   App ID, and the `group.com.codizard.financetracker` capability for the same team.
+2. Choose and publish the support contact page, including an email or another working contact
+   channel. Confirm the privacy-policy URL is publicly accessible and add its link in App Store
+   Connect.
+3. Regenerate `FinanceTracker.xcodeproj` from `project.yml`; confirm signing, capabilities, version
+   and build number, and the embedded widget extension.
+4. Run the full verification gate, then test a Release build on a physical iPhone. Include checks for
+   import, restore/backup, App Lock, widgets, reminders, bank alerts, and local-network desktop
+   pairing. Export a backup before testing migrations on any device with data.
+5. Capture and review screenshots from that final build. Upload at least one valid iPhone screenshot;
+   the current 1320 × 2868 drafts are valid large-display dimensions, but their content is from the
+   older build. This app targets iPhone only, so no iPad screenshots are planned.
+6. Create the App Store Connect record, fill in age rating, category, pricing/availability, privacy
+   answers, export compliance, review notes, and the required review contact. Describe the app as a
+   local personal tracker; it does not offer bank, lending, or investment services.
+7. Archive and inspect the signed build, upload it, choose the uploaded build in the version record,
+   and complete the required metadata. Add for Review does not send it to Apple; the final Submit for
+   Review action is a separate step.
+
+The repository contains no App Store Connect integration, so metadata, screenshots, compliance
+answers, and the final review submission must be handled in App Store Connect.

@@ -10,7 +10,7 @@ receipt, Face ID / the lock cover, Siri, "Open in…" from other apps, Home / Lo
   `open FinanceTracker.xcodeproj`, scheme `FinanceTracker`.
 - For a device: an Apple ID added in Xcode > Settings > Accounts (a free personal team is enough),
   then `FinanceTracker` target > Signing & Capabilities > Team. The bundle id is
-  `com.shash.financetracker`: **never change it on a phone that has data** — iOS keeps the app's
+  `com.codizard.financetracker`: **never change it on a phone that has data** — iOS keeps the app's
   data under the bundle id, so a new id is a new, empty app.
 - **Back up before every new build** on a phone with data (Settings → Back up, save the folder to
   Files).
@@ -110,7 +110,7 @@ install (delete the app first) or on test data — never on the real data withou
     on, force-quit the app and open a file (cold launch): the preview shows only after unlocking.
 23. **Widgets (WIDGET1, device; a simulator can't add widgets from tests).** Signing first: both
     the `FinanceTracker` and the `FinanceTrackerWidget` targets need the same Team, and the App Group
-    `group.com.shash.financetracker` must be accepted by automatic signing (if a free personal team
+    `group.com.codizard.financetracker` must be accepted by automatic signing (if a free personal team
     refuses App Groups, the app still runs and writes nothing; the widgets say "Open Finance Tracker
     to see your numbers"). Then: long-press the Home Screen → + → Finance Tracker: "This month"
     (small, medium), "To review" (small, medium); Lock Screen → Customize → "Spent this month"

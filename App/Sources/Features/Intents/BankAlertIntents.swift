@@ -9,7 +9,7 @@ import Foundation
 struct AddBankAlertIntent: AppIntent {
     static var title: LocalizedStringResource = "Add Bank Alert to Review"
     static var description = IntentDescription(
-        "Reads a bank alert's text on this iPhone and adds the transaction to To review in Finance Tracker. Codes, balances and declined alerts add nothing. Turn it on in Settings → Bank alerts."
+        "Reads a bank alert's text on this iPhone and adds the transaction to To review in My Private Tally. Codes, balances and declined alerts add nothing. Turn it on in Settings → Bank alerts."
     )
     static var openAppWhenRun: Bool = false
 
@@ -41,7 +41,7 @@ struct AddBankAlertIntent: AppIntent {
 struct AddWalletTransactionIntent: AppIntent {
     static var title: LocalizedStringResource = "Add Wallet Transaction to Review"
     static var description = IntentDescription(
-        "Adds an Apple Pay / Wallet transaction to To review in Finance Tracker, on this iPhone. Turn it on in Settings → Bank alerts."
+        "Adds an Apple Pay / Wallet transaction to To review in My Private Tally, on this iPhone. Turn it on in Settings → Bank alerts."
     )
     static var openAppWhenRun: Bool = false
 

@@ -264,12 +264,12 @@ final class AutoBackupCoreTests: XCTestCase {
         // ICU puts a narrow no-break space before AM/PM.
         func n(_ s: String?) -> String? { s?.replacingOccurrences(of: "\u{202F}", with: " ") }
         var s = status(good: good(at: now.addingTimeInterval(-3600)))
-        s.folder?.displayName = "Finance Tracker Backups"
+        s.folder?.displayName = "My Private Tally Backups"
         func line(_ outcome: AutoBackupOutcome, needed: Int64? = nil, floor: Int64? = nil) -> String {
             s.lastAttempt = .init(at: now, outcome: outcome, neededBytes: needed, floorBytes: floor)
             return n(text.lastBackupLine(s))!
         }
-        XCTAssertEqual(line(.success), "Last backup: today 8:14 AM · Finance Tracker Backups")
+        XCTAssertEqual(line(.success), "Last backup: today 8:14 AM · My Private Tally Backups")
         XCTAssertEqual(line(.upToDate), "Up to date · last backup today 8:14 AM. Nothing changed since.")
         XCTAssertEqual(line(.folderUnreachable), "Can't reach the backup folder. Your earlier backups are kept. Choose the folder again.")
         XCTAssertEqual(line(.noSpace, needed: 340_000_000, floor: 1_000_000_000),

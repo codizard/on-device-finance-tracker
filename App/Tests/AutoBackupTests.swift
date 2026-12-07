@@ -508,7 +508,7 @@ final class AutoBackupTests: XCTestCase {
         XCTAssertEqual(fx.defaults.data(forKey: AutoBackupService.bookmarkKey), bookmark)
         XCTAssertTrue(fx.defaults.bool(forKey: AutoBackupService.enabledKey), "the toggle is left alone too")
         XCTAssertTrue(fx.destTree.isEmpty, "nothing runs")
-        XCTAssertEqual(AutoBackupText.newerSettings, "Automatic backup was set up by a newer version of Finance Tracker.")
+        XCTAssertEqual(AutoBackupText.newerSettings, "Automatic backup was set up by a newer version of My Private Tally.")
     }
 
     /// Restore and Erase leave the feature's keys (and the device's install id) as they are.
@@ -1159,7 +1159,7 @@ final class AutoBackupTests: XCTestCase {
 
     /// The Keychain store adds only, this device only, never synchronised.
     func testKeychainInstallIdsAreAddOnly() throws {
-        let service = "com.shash.financetracker.autobackup.tests.\(UUID().uuidString)"
+        let service = "com.codizard.financetracker.autobackup.tests.\(UUID().uuidString)"
         let store = AutoBackupService.KeychainInstallIds(service: service)
         defer { SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary) }
         do {

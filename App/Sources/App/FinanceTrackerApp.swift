@@ -39,7 +39,7 @@ struct FinanceTrackerApp: App {
         } catch StoreOpenError.writtenByNewerVersion {
             container = nil
         } catch {
-            fatalError("Could not open the Finance Tracker data store: \(error)")
+            fatalError("Could not open the My Private Tally data store: \(error)")
         }
         let lockOnLaunch = container.map { Self.appLockEnabled(in: ModelContext($0)) } ?? false
         _isLocked = State(initialValue: lockOnLaunch)
@@ -166,7 +166,7 @@ struct FinanceTrackerApp: App {
         guard !isAuthenticating else { return }
         isAuthenticating = true
         Task { @MainActor in
-            let success = await AppLock.authenticate(reason: "Unlock Finance Tracker")
+            let success = await AppLock.authenticate(reason: "Unlock My Private Tally")
             isAuthenticating = false
             if success { isLocked = false }
             syncLockWindow()

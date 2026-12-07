@@ -73,7 +73,7 @@ enum LaunchOptions {
     /// read or written, so this can't lock a developer out of their simulator data.
     static var simulatedNewerStore: (storeURL: URL, defaults: UserDefaults)? {
         guard arguments.contains("-UITestNewerStore"),
-              let defaults = UserDefaults(suiteName: "com.shash.financetracker.UITestNewerStore")
+              let defaults = UserDefaults(suiteName: "com.codizard.financetracker.UITestNewerStore")
         else { return nil }
         defaults.set(99, forKey: PersistenceController.storeGenerationKey)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("UITestNewerStore.store")

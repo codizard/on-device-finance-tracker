@@ -595,7 +595,7 @@ newer-backup notice, the upload state; optional `folder.chosenAt` — when the f
 retention deletes only own backups created at or after it, absent = nil, set at the first good run
 then, additive (GR-19 B-1); AB2's optional `retention` {`day`, `deletedToday`,
 `suspended`, `shrinkPins` folder name → until}; a higher `version` is never rewritten). Keychain: generic
-passwords `installId.<n>` in service `com.shash.financetracker.autobackup`, this device only, not
+passwords `installId.<n>` in service `com.codizard.financetracker.autobackup`, this device only, not
 synchronisable, only ever added.
 
 Sample data is not backed up. Records loaded with "Explore with sample data" (`isSample`), and

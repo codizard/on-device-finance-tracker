@@ -122,7 +122,7 @@ everyday purchases, often with a paper receipt in hand; the rest are bills and i
   - How: FinanceCore `ReminderPlan` (pure, injectable clock / calendar) decides which, when and what text;
     `ReminderService` (the ONLY file with `UNUserNotificationCenter`, verify.sh) rebuilds idempotently from
     the saved store (fresh context, never saved): removes the pending requests with OUR prefix
-    `com.shash.financetracker.reminder.` (nothing else), adds the next 60 days, soonest first, at most 63
+    `com.codizard.financetracker.reminder.` (nothing else), adds the next 60 days, soonest first, at most 63
     (iOS keeps 64; one slot free for a heads-up). Triggers are floating local times (9:00 stays 9:00 across
     DST and travel). Settings and the "sent this month" markers are device-only UserDefaults (pinned keys).
     Taps: bill → Recurring ("Due now" at the top), budget → Budgets, review → To review, through
@@ -893,7 +893,7 @@ everyday purchases, often with a paper receipt in hand; the rest are bills and i
   - Problem: to see "how am I doing this month?" or "is anything waiting for me?" the user has to open
     the app. Calm: a glance, no badge, no notification, nothing that nags.
   - Decision (lead PM, pre-made): the widget extension does NOT share the SwiftData store. The app
-    writes a small snapshot (`widget-snapshot.json`, App Group `group.com.shash.financetracker`) and
+    writes a small snapshot (`widget-snapshot.json`, App Group `group.com.codizard.financetracker`) and
     the extension only reads it. One writer (`WidgetSnapshotService`), one file, atomic replace;
     written after launch, after saves (debounced 2 s), on leaving the app, and at once after Erase
     all data, Clear sample data, a restore and the App Lock toggle. Display strings and numbers only;
@@ -1671,7 +1671,7 @@ off (and Guardrails-reviewed where it touched data) before its commit.
   PM: bump the generation in A2 (older builds must not reinterpret balance points). Open with the
   user: iCloud sync (tenet change; lead PM recommends an automatic iCloud Drive backup instead).
 
-- **2026-10-23 · User: bundle id `com.shash.financetracker`** [e36c1f3] (was
+- **2026-10-23 · User: bundle id `com.codizard.financetracker`** [e36c1f3] (was
   `com.amazon.financetracker`), set by the user before putting real data on the phone. Never change
   it again: the phone keeps the app's data under the bundle id, so a new id is a new, empty app.
 

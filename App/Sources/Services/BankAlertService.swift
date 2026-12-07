@@ -87,13 +87,13 @@ enum BankAlertService {
 
     // MARK: - Messages (the intents' spoken / shown line; never more than amount and merchant)
 
-    static let offMessage = "Bank alerts are off in Finance Tracker — nothing added. Turn them on in Settings → Bank alerts."
-    static let busyMessage = "Finance Tracker is busy restoring or importing. Try again in a moment — nothing added."
+    static let offMessage = "Bank alerts are off in My Private Tally — nothing added. Turn them on in Settings → Bank alerts."
+    static let busyMessage = "My Private Tally is busy restoring or importing. Try again in a moment — nothing added."
     static let notTransactionMessage = "Not a transaction — nothing added"
     static let noAmountMessage = "No amount in that alert — nothing added"
     static let alreadyAddedMessage = "Already added — nothing added"
-    static let noAccountMessage = "Add an account in Finance Tracker first — nothing added"
-    static let saveFailedMessage = "Finance Tracker couldn't save it. Open the app and try again — nothing added."
+    static let noAccountMessage = "Add an account in My Private Tally first — nothing added"
+    static let saveFailedMessage = "My Private Tally couldn't save it. Open the app and try again — nothing added."
     static let duplicateSuffix = " It looks like one you already have."
 
     static func message(for preview: Preview, currencyCode: String) -> String {
@@ -149,7 +149,7 @@ enum BankAlertService {
         } catch StoreOpenError.writtenByNewerVersion {
             return QuickExpenseLogger.newerStoreMessage
         } catch {
-            return "Finance Tracker couldn't open its data on this iPhone. Open the app and try again — nothing added."
+            return "My Private Tally couldn't open its data on this iPhone. Open the app and try again — nothing added."
         }
         // Reads only (Guardrails review): the plan never creates a settings row, and the write goes
         // through its own context in `commit`.

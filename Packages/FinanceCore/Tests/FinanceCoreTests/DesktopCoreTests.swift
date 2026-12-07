@@ -768,7 +768,7 @@ final class DERCertificateTests: XCTestCase {
     /// the key, the IP SAN — and the outer signature algorithm equals the inner one.
     func testCertificateStructure() throws {
         let key: [UInt8] = [0x04] + Array(repeating: 0x11, count: 32) + Array(repeating: 0x22, count: 32)
-        let input = SelfSignedCertificate.Input(serial: [0x80] + Array(repeating: 1, count: 15), commonName: "Finance Tracker on iPhone",
+        let input = SelfSignedCertificate.Input(serial: [0x80] + Array(repeating: 1, count: 15), commonName: "My Private Tally on iPhone",
                                                 notBefore: TestSupport.date(2026, 11, 8), notAfter: TestSupport.date(2029, 2, 5),
                                                 publicKeyX963: key, ipv4: [10, 0, 0, 7])
         let tbs = SelfSignedCertificate.tbs(input)

@@ -1,4 +1,4 @@
-// Finance Tracker desktop page — DESKTOP1.1 "Reports in the browser". Read-only views: every
+// My Private Tally desktop page — DESKTOP1.1 "Reports in the browser". Read-only views: every
 // request here is a GET of /api/reports/…; nothing is posted, downloaded or saved. Charts are small
 // inline SVGs drawn here (no libraries); every chart has a data table under it and a text summary,
 // and no status is shown by colour alone. Every value from the iPhone is set with textContent or as
@@ -171,7 +171,7 @@
         ? table(ui, null, ["Day", "Item", "Amount", "Balance after"], d.events.map((e) => [
           dayName(e.day) + (e.isOverdue ? " (overdue)" : ""), e.name, (e.type === "income" ? "+" : "−") + e.amount.text, signed(ui, e.balanceAfter)]))
         : ui.h("p", { class: "note", text: "No recurring items in this period." }),
-      ui.h("p", { class: "note", text: "From your recurring items in Finance Tracker. Set the floor on your iPhone." }));
+      ui.h("p", { class: "note", text: "From your recurring items in My Private Tally. Set the floor on your iPhone." }));
   }
 
   async function subscriptions(ui, view) {
@@ -239,7 +239,7 @@
         d.months.slice().reverse().map((m) => [m.title, m.income.text, m.spending.text, signed(ui, m.net)]).concat([["Total", d.income.text, d.spending.text, signed(ui, d.saved)]])),
       d.categories.length ? ui.h("h3", { text: "Spending by category" }) : null,
       d.categories.length ? table(ui, null, ["Category", "Spent", "Share"], d.categories.map((c) => [c.name, c.amount.text, Math.round(c.fraction * 100) + "%"])) : null,
-      ui.h("p", { class: "note", text: "To export this year as a file, use Finance Tracker on your iPhone." }));
+      ui.h("p", { class: "note", text: "To export this year as a file, use My Private Tally on your iPhone." }));
   }
 
   async function household(ui, view, state) {

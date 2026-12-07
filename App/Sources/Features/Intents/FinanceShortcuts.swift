@@ -39,7 +39,7 @@ struct FinanceShortcuts: AppShortcutsProvider {
             shortTitle: "Add Wallet Transaction",
             systemImageName: "wallet.pass"
         )
-        // ASK1 "Ask Finance Tracker" (read-only answers; need an unlocked iPhone).
+        // ASK1 "Ask My Private Tally" (read-only answers; need an unlocked iPhone).
         AppShortcut(
             intent: AskSpentThisMonthIntent(),
             phrases: [

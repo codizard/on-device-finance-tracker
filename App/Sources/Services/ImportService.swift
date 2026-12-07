@@ -341,7 +341,7 @@ enum ImportService {
                         kind = .layout(layout)
                         fromMemory = true
                     } else if several {
-                        return .failed("Finance Tracker doesn't know the layout of \(file.fileName). Import it on its own to "
+                        return .failed("My Private Tally doesn't know the layout of \(file.fileName). Import it on its own to "
                                        + "choose its format.")
                     } else if candidates.isEmpty, let shape = WideSheet.detect(table, calendar: calendar, now: now) {
                         // IMP-46: a wide values sheet — the mapping screen, prefilled from its shape.

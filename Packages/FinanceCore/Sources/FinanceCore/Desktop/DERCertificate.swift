@@ -184,7 +184,7 @@ public enum SelfSignedCertificate {
 
     public static func name(_ commonName: String) -> [UInt8] {
         DER.sequence([
-            DER.set([DER.sequence([DER.oid(organizationOID), DER.utf8String("Finance Tracker")])]),
+            DER.set([DER.sequence([DER.oid(organizationOID), DER.utf8String("My Private Tally")])]),
             DER.set([DER.sequence([DER.oid(commonNameOID), DER.utf8String(commonName)])]),
         ])
     }

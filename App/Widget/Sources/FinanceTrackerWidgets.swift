@@ -33,7 +33,7 @@ struct SnapshotProvider: TimelineProvider {
     }
 
     /// One entry now. The app reloads the timeline after each write; besides that, WidgetKit asks
-    /// again at the start of the next month (the numbers then say "Open Finance Tracker to update").
+    /// again at the start of the next month (the numbers then say "Open My Private Tally to update").
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
         let now = Date()
         let snapshot = WidgetSnapshotFile.read()
@@ -51,13 +51,13 @@ enum WidgetState {
 
     init(_ entry: SnapshotEntry) {
         guard let snapshot = entry.snapshot else {
-            self = .needsApp("Open Finance Tracker to see your numbers")
+            self = .needsApp("Open My Private Tally to see your numbers")
             return
         }
         if snapshot.isLocked {
             self = .locked
         } else if snapshot.isStale(at: entry.date) {
-            self = .needsApp("New month — open Finance Tracker to update")
+            self = .needsApp("New month — open My Private Tally to update")
         } else {
             self = .ready(snapshot)
         }
@@ -347,7 +347,7 @@ struct SpentAccessoryView: View {
                 case .locked:
                     Image(systemName: "lock.fill").accessibilityLabel(WidgetSnapshot.lockedText)
                 case .needsApp:
-                    Image(systemName: "arrow.clockwise").accessibilityLabel("Open Finance Tracker to update")
+                    Image(systemName: "arrow.clockwise").accessibilityLabel("Open My Private Tally to update")
                 case .ready(let snapshot):
                     VStack(spacing: 0) {
                         Text("Spent").font(.system(size: 10))
@@ -364,7 +364,7 @@ struct SpentAccessoryView: View {
             VStack(alignment: .leading, spacing: 1) {
                 switch state {
                 case .locked:
-                    Label("Finance Tracker", systemImage: "lock.fill").font(.headline)
+                    Label("My Private Tally", systemImage: "lock.fill").font(.headline)
                     Text("Locked — open the app").font(.caption)
                 case .needsApp(let text):
                     Text(text).font(.caption)

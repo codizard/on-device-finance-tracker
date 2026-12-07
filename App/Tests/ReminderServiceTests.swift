@@ -146,7 +146,7 @@ final class ReminderServiceTests: XCTestCase {
         for reminder in center.added {
             XCTAssertFalse(reminder.body.contains("Rent") || reminder.body.contains("$") || reminder.body.contains("Corner"),
                            reminder.body)
-            XCTAssertTrue(reminder.body.contains("open Finance Tracker"), reminder.body)
+            XCTAssertTrue(reminder.body.contains("open My Private Tally"), reminder.body)
         }
     }
 

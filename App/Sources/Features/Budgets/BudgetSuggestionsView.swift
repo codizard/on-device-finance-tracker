@@ -155,7 +155,6 @@ struct BudgetSuggestionsView: View {
 
     private func row(_ s: BudgetSuggestion) -> some View {
         let c = choice(s)
-        let key = s.categoryId.uuidString
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Button {

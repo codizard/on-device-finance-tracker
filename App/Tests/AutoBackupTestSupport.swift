@@ -34,7 +34,7 @@ final class AutoBackupFixture {
     init(onDisk: Bool = false, ids: [String] = [], container existing: ModelContainer? = nil) throws {
         StoreSaveCounter.shared.start()
         root = FileManager.default.temporaryDirectory.appendingPathComponent("AutoBackupTests-\(UUID().uuidString)", isDirectory: true)
-        dest = root.appendingPathComponent("Finance Tracker Backups", isDirectory: true)
+        dest = root.appendingPathComponent("My Private Tally Backups", isDirectory: true)
         receipts = root.appendingPathComponent("Receipts", isDirectory: true)
         for url in [dest, receipts] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
         defaults = UserDefaults(suiteName: suiteName)!

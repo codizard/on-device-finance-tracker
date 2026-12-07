@@ -3,11 +3,11 @@ import Foundation
 import SwiftData
 import FinanceCore
 
-// ASK1 "Ask Finance Tracker": read-only questions for Siri, Shortcuts and Spotlight. Every intent runs
+// ASK1 "Ask My Private Tally": read-only questions for Siri, Shortcuts and Spotlight. Every intent runs
 // on this iPhone without opening the app (`openAppWhenRun = false`) and needs an unlocked device
 // (`.requiresAuthentication`). The answers are FinanceCore `AskAnswers` sentences built from the same
 // functions the screens use. Nothing here writes: the store is read through a fresh context that is
-// never saved (verify.sh fails on any writer in this file). App Lock on → "Open Finance Tracker to see
+// never saved (verify.sh fails on any writer in this file). App Lock on → "Open My Private Tally to see
 // that." (no numbers); a restore / erase / import in progress → "Try again in a moment".
 
 // MARK: - Intents
@@ -272,9 +272,9 @@ struct AskPersonQuery: EntityStringQuery {
 /// in-memory container. Reads only: fetches through a fresh `ModelContext` that is never saved.
 @MainActor
 enum AskService {
-    static let newerStoreAnswer = "Finance Tracker can't open its data: it was saved by a newer version of the app. "
+    static let newerStoreAnswer = "My Private Tally can't open its data: it was saved by a newer version of the app. "
         + "Install that version to see your numbers."
-    static let unreadableAnswer = "Finance Tracker couldn't read its data on this iPhone. Open the app and try again."
+    static let unreadableAnswer = "My Private Tally couldn't read its data on this iPhone. Open the app and try again."
 
     /// The whole path of an intent: refuse while a data operation holds the gate (never read a
     /// half-restored store), open the store with `open` (the app passes `PersistenceController.shared`,

@@ -562,7 +562,7 @@ final class DesktopGuardrailTests: XCTestCase {
     func testCertificateParsesAndIsTrustedForItsAddress() throws {
         let identity = try DesktopIdentity.load(ipv4: "127.0.0.1", names: .tests)
         let certificate = try XCTUnwrap(SecCertificateCreateWithData(nil, Data(identity.certificateDER) as CFData), "Security parses it")
-        XCTAssertEqual(SecCertificateCopySubjectSummary(certificate) as String?, "Finance Tracker on iPhone")
+        XCTAssertEqual(SecCertificateCopySubjectSummary(certificate) as String?, "My Private Tally on iPhone")
         // The identity's key is the certificate's key.
         var idCert: SecCertificate?
         XCTAssertEqual(SecIdentityCopyCertificate(identity.identity, &idCert), errSecSuccess)
@@ -636,7 +636,7 @@ final class DesktopGuardrailTests: XCTestCase {
         XCTAssertEqual(page.0, 200)
         XCTAssertEqual(page.1.value(forHTTPHeaderField: "Cache-Control"), "no-store")
         XCTAssertTrue(page.1.value(forHTTPHeaderField: "Content-Security-Policy")?.hasPrefix("default-src 'self'") ?? false)
-        XCTAssertTrue(page.2.contains("Finance Tracker"))
+        XCTAssertTrue(page.2.contains("My Private Tally"))
 
         let code = try XCTUnwrap(running.code)
         let paired = try await send("/api/pair", method: "POST", body: "{\"code\":\"\(code.digits)\"}")

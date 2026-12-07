@@ -23,12 +23,12 @@ struct DesktopIdentity {
         var keyTag: String
         var certificateLabel: String
 
-        static let production = Names(keyTag: "com.shash.financetracker.desktop.key",
-                                      certificateLabel: "com.shash.financetracker.desktop.certificate")
+        static let production = Names(keyTag: "com.codizard.financetracker.desktop.key",
+                                      certificateLabel: "com.codizard.financetracker.desktop.certificate")
         #if DEBUG
         /// App unit tests: their own key and certificate (the real ones are never touched).
-        static let tests = Names(keyTag: "com.shash.financetracker.desktop.tests.key",
-                                 certificateLabel: "com.shash.financetracker.desktop.tests.certificate")
+        static let tests = Names(keyTag: "com.codizard.financetracker.desktop.tests.key",
+                                 certificateLabel: "com.codizard.financetracker.desktop.tests.certificate")
         #endif
     }
 
@@ -63,7 +63,7 @@ struct DesktopIdentity {
 
         let notBefore = now.addingTimeInterval(-86_400)
         let input = SelfSignedCertificate.Input(
-            serial: DesktopRandom.bytes(16), commonName: "Finance Tracker on iPhone", notBefore: notBefore,
+            serial: DesktopRandom.bytes(16), commonName: "My Private Tally on iPhone", notBefore: notBefore,
             notAfter: notBefore.addingTimeInterval(TimeInterval(SelfSignedCertificate.validityDays) * 86_400),
             publicKeyX963: [UInt8](x963), ipv4: ipBytes)
         let tbs = SelfSignedCertificate.tbs(input)
@@ -98,7 +98,7 @@ struct DesktopIdentity {
             kSecAttrKeySizeInBits: 256,
             kSecPrivateKeyAttrs: [kSecAttrIsPermanent: true, kSecAttrApplicationTag: tagData,
                                   kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                  kSecAttrLabel: "Finance Tracker desktop key"] as [CFString: Any],
+                                  kSecAttrLabel: "My Private Tally desktop key"] as [CFString: Any],
         ]
         guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
             throw Failure.key(error.map { "\($0.takeRetainedValue())" } ?? "unknown")

@@ -202,7 +202,7 @@ public final class DesktopRouter {
     }
 
     private func route(_ request: HTTPRequest, session: DesktopAuth.Session) -> HTTPResponse {
-        guard let data else { return error(503, "Finance Tracker is stopping.") }
+        guard let data else { return error(503, "My Private Tally is stopping.") }
         do {
             switch (request.method, request.path) {
             case ("GET", "/api/session"):
@@ -224,7 +224,7 @@ public final class DesktopRouter {
                     return error(404, "Not found.")
                 }
                 guard let report = try data.report(kind, query: request.query) else {
-                    return error(404, "This report needs a partner name. Set it in Finance Tracker's Settings on your iPhone.")
+                    return error(404, "This report needs a partner name. Set it in My Private Tally's Settings on your iPhone.")
                 }
                 return json(200, report)
             case ("POST", "/api/transactions"):
@@ -280,8 +280,8 @@ public final class DesktopRouter {
         case .saved(let id, let message): return json(201, ["id": id.uuidString, "message": message])
         case .duplicate(let message): return json(409, ["duplicate": message, "error": message])
         case .invalid(let message): return error(422, message)
-        case .locked: return error(423, "Finance Tracker is locked. Unlock it on your iPhone, then try again.")
-        case .busy: return error(503, "Finance Tracker is busy with a restore or import. Try again in a moment.")
+        case .locked: return error(423, "My Private Tally is locked. Unlock it on your iPhone, then try again.")
+        case .busy: return error(503, "My Private Tally is busy with a restore or import. Try again in a moment.")
         case .failed(let message): return error(500, message)
         }
     }
@@ -301,8 +301,8 @@ public final class DesktopRouter {
         }
         switch data.importUpload(parsed) {
         case .sent(let message): return json(200, ["message": message])
-        case .locked: return error(423, "Finance Tracker is locked. Unlock it on your iPhone, then send the file again.")
-        case .busy: return error(503, "Finance Tracker is busy with a restore or import. Try again in a moment.")
+        case .locked: return error(423, "My Private Tally is locked. Unlock it on your iPhone, then send the file again.")
+        case .busy: return error(503, "My Private Tally is busy with a restore or import. Try again in a moment.")
         case .alreadyOpen: return error(409, "An import is already open on your iPhone. Finish or cancel it, then send the file again.")
         case .refused(let message): return error(422, message)
         }
@@ -355,9 +355,9 @@ public struct DesktopLifecycle: Hashable, Sendable {
             switch self {
             case .user: return "Stopped."
             case .left: return "Stopped when you left this screen."
-            case .background: return "Stopped when you left Finance Tracker."
+            case .background: return "Stopped when you left My Private Tally."
             case .deviceLocked: return "Stopped when your iPhone locked."
-            case .appLocked: return "Stopped when Finance Tracker locked."
+            case .appLocked: return "Stopped when My Private Tally locked."
             case .idle: return "Stopped after 10 minutes without use."
             case .tooManyAttempts: return "Stopped: a browser typed 5 wrong codes. If that wasn't you, someone on this Wi-Fi tried to connect."
             case .wifiLost: return "Stopped: this iPhone left the Wi-Fi network."

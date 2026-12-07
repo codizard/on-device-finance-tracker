@@ -144,10 +144,10 @@ final class ReminderPlanTests: XCTestCase {
             }
         }
         let nov10 = try XCTUnwrap(plan.first { TestSupport.ymd($0.fireDate!) == "2026-11-10" && $0.kind == .bill })
-        XCTAssertEqual(nov10.body, "2 bills are due today — open Finance Tracker")
+        XCTAssertEqual(nov10.body, "2 bills are due today — open My Private Tally")
         let nov12 = try XCTUnwrap(plan.first { TestSupport.ymd($0.fireDate!) == "2026-11-12" })
-        XCTAssertEqual(nov12.body, "A bill is due today — open Finance Tracker")
-        XCTAssertEqual(plan.first { $0.kind == .review }?.body, "Items are waiting in To review — open Finance Tracker")
+        XCTAssertEqual(nov12.body, "A bill is due today — open My Private Tally")
+        XCTAssertEqual(plan.first { $0.kind == .review }?.body, "Items are waiting in To review — open My Private Tally")
     }
 
     func testReviewAtMostOneAtTheNextChosenTime() throws {
@@ -206,7 +206,7 @@ final class ReminderPlanTests: XCTestCase {
 
         // App Lock: generic.
         let locked = run(520, nil, locked: true)
-        XCTAssertEqual(locked.reminders.first?.body, "A budget is used up — open Finance Tracker")
+        XCTAssertEqual(locked.reminders.first?.body, "A budget is used up — open My Private Tally")
         XCTAssertFalse(locked.reminders.first!.body.contains("Groceries"))
     }
 

@@ -156,7 +156,7 @@ final class InsightsAppTests: XCTestCase {
     /// REVIEW1's flag: written only when the review of the offered month is opened, and only if it
     /// differs; never on the 6th, never for another month, never without last month's activity.
     func testMonthReviewSeenFlagIsWrittenOnlyForTheOfferedMonth() throws {
-        let suite = "com.shash.financetracker.InsightsAppTests"
+        let suite = "com.codizard.financetracker.InsightsAppTests"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }

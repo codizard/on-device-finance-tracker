@@ -1,4 +1,4 @@
-// Finance Tracker desktop page (DESKTOP1). Talks only to the iPhone that served it (same origin).
+// My Private Tally desktop page (DESKTOP1). Talks only to the iPhone that served it (same origin).
 // Every value from the iPhone is written with textContent (never as HTML).
 "use strict";
 
@@ -130,7 +130,7 @@
   }
 
   function budgetList(lines) {
-    if (!lines.length) return h("p", { class: "note", text: "No budgets. Set them in Finance Tracker on your iPhone." });
+    if (!lines.length) return h("p", { class: "note", text: "No budgets. Set them in My Private Tally on your iPhone." });
     return h("div", {}, lines.map((b) => {
       const fill = h("div", { class: "fill " + b.status });
       fill.style.width = Math.round(Math.min(Math.max(b.fraction, 0), 1) * 100) + "%";
@@ -151,7 +151,7 @@
       h("div", { class: "cards" },
         card("Spent this month", d.spentThisMonth.text, d.comparisonText),
         card("Net worth", d.netWorth.text, null, d.netWorth.value.startsWith("-") ? "negative" : ""),
-        card("To review", String(d.reviewCount), d.reviewCount ? "Check them in Finance Tracker on your iPhone." : "All checked.")),
+        card("To review", String(d.reviewCount), d.reviewCount ? "Check them in My Private Tally on your iPhone." : "All checked.")),
       h("h3", { text: "Budgets closest to their limit" }),
       budgetList(d.budgets));
   }
@@ -316,7 +316,7 @@
       }
     });
     view.replaceChildren(h("h2", { text: "Add transaction" }),
-      h("p", { class: "note", text: "Saved straight into Finance Tracker on your iPhone, like typing it there." }), form);
+      h("p", { class: "note", text: "Saved straight into My Private Tally on your iPhone, like typing it there." }), form);
     $("a-amount").focus();
   }
 

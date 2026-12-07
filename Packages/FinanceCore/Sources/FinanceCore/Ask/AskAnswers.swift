@@ -1,6 +1,6 @@
 import Foundation
 
-/// ASK1 "Ask Finance Tracker": the short spoken / dialog answers of the read-only App Intents (Siri,
+/// ASK1 "Ask My Private Tally": the short spoken / dialog answers of the read-only App Intents (Siri,
 /// Shortcuts, Spotlight). Pure: every number comes from the SAME FinanceCore code the screens use —
 /// `MonthComparison` (Dashboard "Spending vs last month"), `BudgetCalculator` (Budgets),
 /// `Balances.summary` / `Balances.balances` (Dashboard net worth, Accounts), `RecurrenceEngine` (Dashboard
@@ -9,9 +9,9 @@ import Foundation
 /// when sample data is included (sample data counts exactly like on the Dashboard).
 public enum AskAnswers {
     /// App Lock is on: no amounts, counts or names.
-    public static let lockedAnswer = "Open Finance Tracker to see that."
+    public static let lockedAnswer = "Open My Private Tally to see that."
     /// A restore / erase / import holds the data gate: never read a half-replaced store.
-    public static let busyAnswer = "Finance Tracker is busy restoring or importing. Try again in a moment."
+    public static let busyAnswer = "My Private Tally is busy restoring or importing. Try again in a moment."
     /// Appended when sample data is loaded (its numbers count, as on the Dashboard).
     public static let sampleNote = "This includes sample data."
     /// "This week" for bills: today and the next 6 days.
@@ -125,7 +125,7 @@ public enum AskAnswers {
         guard !input.appLockEnabled else { return lockedAnswer }
         let name = categoryName(categoryId, categories: input.categories)
         guard let progress = budgetProgress(input, categoryId: categoryId) else {
-            return "You don't have a budget for \(name). Set one in Finance Tracker's Budgets."
+            return "You don't have a budget for \(name). Set one in My Private Tally's Budgets."
         }
         let of = "\(input.format(progress.spent)) of \(input.format(progress.budget.monthlyLimit)) spent"
         let sentence: String
@@ -169,7 +169,7 @@ public enum AskAnswers {
         guard !input.appLockEnabled else { return lockedAnswer }
         guard let account = input.accounts.first(where: { $0.id == accountId }),
               let balance = balance(input, accountId: accountId) else {
-            return "That account isn't in Finance Tracker anymore."
+            return "That account isn't in My Private Tally anymore."
         }
         let sentence: String
         if account.owesMoney, balance < 0 {

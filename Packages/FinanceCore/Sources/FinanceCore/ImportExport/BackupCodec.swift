@@ -74,7 +74,7 @@ public enum BackupError: Error, Equatable, LocalizedError {
         case let .unsupportedSchemaVersion(found, supported):
             return "This backup uses format version \(found), but this app supports up to version \(supported). Update the app to restore it."
         case .invalidSchemaVersion:
-            return "This file is not a Finance Tracker backup (missing or invalid schemaVersion)."
+            return "This file is not a My Private Tally backup (missing or invalid schemaVersion)."
         case let .invalidAmount(s):
             return "The backup contains an invalid amount: \(s)."
         case let .malformed(detail):

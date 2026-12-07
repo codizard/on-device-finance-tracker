@@ -25,7 +25,7 @@ struct RemindersSettingsView: View {
                     .disabled(isAsking)
                     .accessibilityIdentifier("reminders.enabled")
                 if deniedByIOS {
-                    Text("Notifications for Finance Tracker are off in iOS Settings.")
+                    Text("Notifications for My Private Tally are off in iOS Settings.")
                         .font(.footnote)
                         .accessibilityIdentifier("reminders.denied")
                     Button("Open iOS Settings") {

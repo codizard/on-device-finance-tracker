@@ -235,7 +235,7 @@ fi
 # The DEBUG hook may only write into its own throwaway suite, never the app's own defaults.
 HOOK=$(awk '/static var simulatedNewerStore/,/^    }$/' App/Sources/App/LaunchOptions.swift | grep -vE '^[[:space:]]*//')
 if echo "$HOOK" | grep -nE 'UserDefaults\.standard|\.standard\b|UserDefaults[[:space:]]*(\.init)?[[:space:]]*\([[:space:]]*\)' \
-   || ! echo "$HOOK" | grep -q 'UserDefaults(suiteName: "com.shash.financetracker.UITestNewerStore")'; then
+   || ! echo "$HOOK" | grep -q 'UserDefaults(suiteName: "com.codizard.financetracker.UITestNewerStore")'; then
   echo "FAIL: the -UITestNewerStore hook must use only its own suite (GR-13)"; exit 1
 fi
 # Only PersistenceController opens a store (`shared` runs the GR-13 check); in-memory containers

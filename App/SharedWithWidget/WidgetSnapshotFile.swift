@@ -6,7 +6,7 @@ import FinanceCore
 /// targets. The group id and the file name are pinned (GR-9, `PinnedLocationsTests`): renaming either
 /// leaves the widget reading an empty place. The SwiftData store never lives here.
 enum WidgetSnapshotFile {
-    static let appGroupId = "group.com.shash.financetracker"
+    static let appGroupId = "group.com.codizard.financetracker"
     static let fileName = "widget-snapshot.json"
 
     /// The App Group container; nil when the entitlement is missing (then nothing is written or read).

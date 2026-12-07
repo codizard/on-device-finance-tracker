@@ -172,7 +172,7 @@ struct OnboardingView: View {
                         .font(.system(size: heroIconSize))
                         .foregroundStyle(.tint)
                         .accessibilityHidden(true)
-                    Text("Welcome to Finance Tracker")
+                    Text("Welcome to My Private Tally")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text("Track spending, bills and budgets — privately.")
@@ -182,8 +182,8 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     promise("person.crop.circle.badge.xmark", "No account",
                             "No sign-up, no sign-in. Just start.")
-                    promise("wifi.slash", "Nothing leaves your iPhone",
-                            "The app never connects to the internet. No analytics, no ads.")
+                    promise("wifi.slash", "Private by default",
+                            "Your records stay on this iPhone unless you choose a backup folder or open on Desktop over your Wi-Fi.")
                     promise("square.and.arrow.up", "Your data, your files",
                             "Export a CSV or a full backup whenever you like.")
                 }
@@ -342,7 +342,7 @@ struct OnboardingView: View {
                 Text("Bring my data")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text("Choose the file you exported from your old app. Finance Tracker recognises it, shows what will be "
+                Text("Choose the file you exported from your old app. My Private Tally recognises it, shows what will be "
                      + "added — accounts, categories, transactions — and adds nothing until you tap Import.")
                     .foregroundStyle(.secondary)
                 Button {
@@ -391,7 +391,7 @@ struct OnboardingView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("onboarding.budgetHint")
                     }
-                    Text("You can also open a file in Finance Tracker from Mail, Files or AirDrop, and pick several files at once.")
+                    Text("You can also open a file in My Private Tally from Mail, Files or AirDrop, and pick several files at once.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

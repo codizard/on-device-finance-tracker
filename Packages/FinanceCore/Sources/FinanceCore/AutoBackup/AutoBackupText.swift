@@ -85,11 +85,11 @@ public struct AutoBackupText: Sendable {
         + "Excel and Numbers open the spreadsheets."
     /// N11 / AB-36.
     public static let keepForever = "To keep a backup forever, rename it or move it out of this folder."
-    public static let newerSettings = "Automatic backup was set up by a newer version of Finance Tracker."
+    public static let newerSettings = "Automatic backup was set up by a newer version of My Private Tally."
 
     /// The turn-on sheet (§5.5).
     public static let chooseTitle = "Choose where to keep your backups"
-    public static let chooseBody = "Finance Tracker will save a full backup and spreadsheets there once a day, when you "
+    public static let chooseBody = "My Private Tally will save a full backup and spreadsheets there once a day, when you "
         + "leave the app. Pick a folder in iCloud Drive so a copy can leave this iPhone: it protects you if the phone "
         + "is lost or broken. A folder on this iPhone only protects you from problems with the app."
     public static let chooseButton = "Choose Folder…"
@@ -238,7 +238,7 @@ public struct AutoBackupText: Sendable {
         case let .keptUntil(until): return "Kept until \(day(until)) (before a big change)"
         case .savedByYou: return "Saved by you"
         case .otherInstall: return "From another iPhone or an earlier setup"
-        case .newerVersion: return "From a newer version of Finance Tracker"
+        case .newerVersion: return "From a newer version of My Private Tally"
         case .incomplete: return "Incomplete"
         }
     }

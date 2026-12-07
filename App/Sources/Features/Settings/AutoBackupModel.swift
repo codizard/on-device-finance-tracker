@@ -186,25 +186,27 @@ final class AutoBackupModel: ObservableObject {
             let result = AutoBackupService.run(container: container, reason: reason, env: env, cancellation: cancellation) { done, total in
                 Task { @MainActor in self?.progress = (done, total) }
             }
-            await MainActor.run {
-                guard let model = self else { return }
-                model.running = false
-                model.cancellation = nil
-                model.reload()
-                if announce || result.outcome == .success {
-                    var line = Self.resultLine(result)
-                    if line != nil, result.outcome?.isGood == true, SampleDataService.hasSampleData(context: container.mainContext) {
-                        line! += " " + AutoBackupText.sampleDataNotBackedUp
-                    }
-                    model.resultLine = line
-                    if let line, announce { UIAccessibility.post(notification: .announcement, argument: line) }
-                }
-                model.lastResult = result
-                let pending = model.afterRun
-                model.afterRun = []
-                pending.forEach { $0() }
-            }
+            guard let model = self else { return }
+            await model.finishRun(result, announce: announce, container: container)
         }
+    }
+
+    private func finishRun(_ result: AutoBackupService.RunResult, announce: Bool, container: ModelContainer) {
+        running = false
+        cancellation = nil
+        reload()
+        if announce || result.outcome == .success {
+            var line = Self.resultLine(result)
+            if line != nil, result.outcome?.isGood == true, SampleDataService.hasSampleData(context: container.mainContext) {
+                line! += " " + AutoBackupText.sampleDataNotBackedUp
+            }
+            resultLine = line
+            if let line, announce { UIAccessibility.post(notification: .announcement, argument: line) }
+        }
+        lastResult = result
+        let pending = afterRun
+        afterRun = []
+        pending.forEach { $0() }
     }
 
     nonisolated static func resultLine(_ result: AutoBackupService.RunResult) -> String? {

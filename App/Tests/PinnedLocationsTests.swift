@@ -62,12 +62,12 @@ final class PinnedLocationsTests: XCTestCase {
         XCTAssertEqual(AutoBackupService.enabledKey, "autoBackupEnabled")
         XCTAssertEqual(AutoBackupService.bookmarkKey, "autoBackupFolderBookmark")
         XCTAssertEqual(AutoBackupService.statusKey, "autoBackupStatus")
-        XCTAssertEqual(AutoBackupService.keychainService, "com.shash.financetracker.autobackup")
+        XCTAssertEqual(AutoBackupService.keychainService, "com.codizard.financetracker.autobackup")
         XCTAssertEqual(AutoBackupService.keychainAccountPrefix, "installId.")
-        XCTAssertEqual(AutoBackupService.KeychainInstallIds().service, "com.shash.financetracker.autobackup")
+        XCTAssertEqual(AutoBackupService.KeychainInstallIds().service, "com.codizard.financetracker.autobackup")
         let query = AutoBackupService.KeychainInstallIds.addQuery(service: AutoBackupService.keychainService, index: 3, id: "X")
         XCTAssertEqual(query[kSecClass as String] as? String, kSecClassGenericPassword as String)
-        XCTAssertEqual(query[kSecAttrService as String] as? String, "com.shash.financetracker.autobackup")
+        XCTAssertEqual(query[kSecAttrService as String] as? String, "com.codizard.financetracker.autobackup")
         XCTAssertEqual(query[kSecAttrAccount as String] as? String, "installId.3")
         XCTAssertEqual(query[kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
         XCTAssertEqual((query[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue, false)
@@ -86,7 +86,7 @@ final class PinnedLocationsTests: XCTestCase {
         XCTAssertEqual(ReminderService.budgetsKey, "remindersBudgets")
         XCTAssertEqual(ReminderService.reviewKey, "remindersReview")
         XCTAssertEqual(ReminderService.budgetMarkersKey, "remindersBudgetHeadsUpSent")
-        XCTAssertEqual(ReminderPlan.identifierPrefix, "com.shash.financetracker.reminder.")
+        XCTAssertEqual(ReminderPlan.identifierPrefix, "com.codizard.financetracker.reminder.")
         XCTAssertEqual(WidgetLink.due.url.absoluteString, "financetracker://due")
         XCTAssertEqual(WidgetLink.budgets.url.absoluteString, "financetracker://budgets")
     }
@@ -94,7 +94,7 @@ final class PinnedLocationsTests: XCTestCase {
     /// WIDGET1: the widget snapshot's App Group and file name (the widget reads exactly there). The
     /// store never moves into the group container: it stays in the app's own Application Support.
     func testWidgetSnapshotLocationIsPinned() {
-        XCTAssertEqual(WidgetSnapshotFile.appGroupId, "group.com.shash.financetracker")
+        XCTAssertEqual(WidgetSnapshotFile.appGroupId, "group.com.codizard.financetracker")
         XCTAssertEqual(WidgetSnapshotFile.fileName, "widget-snapshot.json")
         let folder = URL(fileURLWithPath: "/tmp/group", isDirectory: true)
         XCTAssertEqual(WidgetSnapshotFile.url(in: folder).path, "/tmp/group/widget-snapshot.json")

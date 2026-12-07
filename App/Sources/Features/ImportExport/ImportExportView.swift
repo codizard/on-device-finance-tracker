@@ -123,7 +123,7 @@ struct ImportExportView: View {
                 Text("Bank, card and app exports (Monarch, Mint, …), brokerage positions files, budgets (YNAB, Monarch, a sheet) "
                      + "and spreadsheets saved as CSV — "
                      + "for any other layout you tell the app which column is which, once. Paste copies cells from Numbers, "
-                     + "Excel or Google Sheets. You can pick several files at once, or open a file in Finance Tracker from Mail, "
+                     + "Excel or Google Sheets. You can pick several files at once, or open a file in My Private Tally from Mail, "
                      + "Files or AirDrop. You'll see exactly what changes before anything is added.")
             }
 

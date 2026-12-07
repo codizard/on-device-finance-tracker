@@ -219,6 +219,10 @@ struct SettingsView: View {
 
             Section("About") {
                 LabeledContent("Version", value: Self.versionString)
+                Link(destination: URL(string: "https://codizard.github.io/finance-tracker-privacy/")!) {
+                    Label("Privacy Policy", systemImage: "hand.raised")
+                }
+                .accessibilityIdentifier("settings.privacyPolicy")
             }
 
             Section {
@@ -255,8 +259,8 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(autoBackup.protectsChanges
-                 ? "This permanently deletes everything in Finance Tracker on this iPhone. A backup of it is saved to your backup folder first."
-                 : "This permanently deletes everything in Finance Tracker on this iPhone.")
+                 ? "This permanently deletes everything in My Private Tally on this iPhone. A backup of it is saved to your backup folder first."
+                 : "This permanently deletes everything in My Private Tally on this iPhone.")
         }
         .alert("Are you absolutely sure?", isPresented: $showEraseStep2) {
             Button("Erase everything", role: .destructive) {
@@ -312,7 +316,7 @@ struct SettingsView: View {
                     // Turning the lock on must prove the user can unlock, or they could lock themselves out.
                     isAuthenticating = true
                     Task { @MainActor in
-                        let ok = await AppLock.authenticate(reason: "Turn on App Lock for Finance Tracker")
+                        let ok = await AppLock.authenticate(reason: "Turn on App Lock for My Private Tally")
                         isAuthenticating = false
                         if ok {
                             appLockOn = true
@@ -394,7 +398,7 @@ struct SettingsView: View {
             BankAlertService.forgetAll()
             WidgetSnapshotService.shared.refreshNow() // WIDGET1: the widget forgets the erased numbers
             refresh()
-            alert = AlertMessage(title: "All data erased", message: "Finance Tracker is back to a fresh start.")
+            alert = AlertMessage(title: "All data erased", message: "My Private Tally is back to a fresh start.")
         } catch {
             refresh()
             alert = AlertMessage(title: "Erase failed", message: error.localizedDescription)

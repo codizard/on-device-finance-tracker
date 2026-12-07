@@ -96,14 +96,14 @@ public struct BudgetHeadsUpMarkers: Codable, Hashable, Sendable {
 
 public enum ReminderPlan {
     /// Every request this app schedules starts with this; the rebuild removes only these.
-    public static let identifierPrefix = "com.shash.financetracker.reminder."
+    public static let identifierPrefix = "com.codizard.financetracker.reminder."
     /// Days ahead that are scheduled at each rebuild.
     public static let horizonDays = 60
     /// iOS keeps at most 64 pending requests per app; one slot stays free for a budget heads-up.
     public static let maxPending = 64
     public static let scheduledLimit = maxPending - 1
 
-    public static let appName = "Finance Tracker"
+    public static let appName = "My Private Tally"
 
     public struct Input {
         public var settings: ReminderSettings
@@ -187,7 +187,7 @@ public enum ReminderPlan {
         }
 
         if input.appLockEnabled {
-            // One generic reminder per moment: "A bill is due today — open Finance Tracker".
+            // One generic reminder per moment: "A bill is due today — open My Private Tally".
             let groups = Dictionary(grouping: items) { "\($0.dayKey).\($0.isDayBefore ? "before" : "today")" }
             return groups.compactMap { key, group -> PlannedReminder? in
                 guard let first = group.first else { return nil }
@@ -210,7 +210,7 @@ public enum ReminderPlan {
         "\(name) is due \(tomorrow ? "tomorrow" : "today") · \(amount)"
     }
 
-    /// App Lock on: no name, no amount. "A bill is due today — open Finance Tracker".
+    /// App Lock on: no name, no amount. "A bill is due today — open My Private Tally".
     public static func lockedBillText(count: Int, tomorrow: Bool) -> String {
         let when = tomorrow ? "tomorrow" : "today"
         return count > 1 ? "\(count) bills are due \(when) — open \(appName)" : "A bill is due \(when) — open \(appName)"

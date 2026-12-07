@@ -205,7 +205,7 @@ public struct MoveProgress: Hashable, Sendable {
     /// A source's name for the progress line; nil for the balances file (it is its own step).
     public static func sourceName(formatId: String) -> String? {
         if formatId == ValuesPreset.monarchBalances.rawValue { return nil }
-        if formatId == ImportFormat.native.id { return "Finance Tracker" }
+        if formatId == ImportFormat.native.id { return "My Private Tally" }
         if formatId.hasPrefix(ImportFormat.custom.id) { return "your own layout" }
         return ImportFormat(id: formatId).displayName
     }

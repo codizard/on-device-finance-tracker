@@ -10,7 +10,7 @@ final class AutoBackupUITests: FinanceUITestCase {
     override func setUp() {
         super.setUp()
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("UITestBackups-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("Finance Tracker Backups", isDirectory: true)
+            .appendingPathComponent("My Private Tally Backups", isDirectory: true)
     }
 
     override func tearDown() {
@@ -63,9 +63,9 @@ final class AutoBackupUITests: FinanceUITestCase {
         _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Last backup: today'"),
                                                            object: last)], timeout: 30)
         XCTAssertTrue(last.label.contains("Last backup: today"), "\(last.label) — \(id("autoBackup.result").label)")
-        XCTAssertTrue(last.label.contains("Finance Tracker Backups"), last.label)
+        XCTAssertTrue(last.label.contains("My Private Tally Backups"), last.label)
         waitLabel(id("autoBackup.result"), contains: "Backed up ·", timeout: 10)
-        XCTAssertTrue(id("autoBackup.folder").label.contains("Finance Tracker Backups"))
+        XCTAssertTrue(id("autoBackup.folder").label.contains("My Private Tally Backups"))
         XCTAssertTrue(show("autoBackup.footer").label.contains(
             "To keep a backup forever, rename it or move it out of this folder."))
         XCTAssertEqual(backupFolders.count, 1, "the folder holds one automatic backup")
@@ -164,7 +164,7 @@ final class AutoBackupUITests: FinanceUITestCase {
 
         launch(autoBackupFolder: folder.path, autoBackupOutcome: "newerSettings")
         openSettings()
-        XCTAssertEqual(show("autoBackup.newerSettings").label, "Automatic backup was set up by a newer version of Finance Tracker.")
+        XCTAssertEqual(show("autoBackup.newerSettings").label, "Automatic backup was set up by a newer version of My Private Tally.")
         XCTAssertFalse(id("autoBackup.toggle").exists, "nothing to turn on: nothing runs, nothing is rewritten")
         snap("33-newer-settings")
     }

@@ -659,7 +659,7 @@ struct ImportAccountQuestionView: View {
         } header: {
             Text("\(q.fileNames.joined(separator: ", ")) · \(ImportText.plural(q.rowCount, "row"))")
         } footer: {
-            Text("The file doesn't say which account it is. Finance Tracker remembers your answer for the next file like it.")
+            Text("The file doesn't say which account it is. My Private Tally remembers your answer for the next file like it.")
         }
     }
 

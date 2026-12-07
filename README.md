@@ -19,7 +19,9 @@ anywhere outside the device.
   doubles and Undo; CSV export and a complete backup folder you can restore.
 - Light / Dark appearance and accent colours, Face ID lock, a "Log Expense" Siri shortcut,
   VoiceOver and Dynamic Type support.
-- No account, no server, no analytics, no third-party code; every feature works in airplane mode.
+- No account, no developer-hosted server, no analytics, no third-party code. The optional Open on
+  Desktop feature serves your data only to a paired browser on the same Wi-Fi while its screen is
+  open; it does not use the internet. Every other feature works in airplane mode.
 
 ## Build and run
 
