@@ -71,6 +71,16 @@ jobs:
           echo "Simulator: $SIM_NAME"
           scripts/verify.sh --fast
 
+      - name: Show gate failure details
+        if: failure()
+        run: |
+          xcodebuild -version
+          for f in .build/verify-guardrails.log .build/verify-golden.log; do
+            [ -f "$f" ] || continue
+            echo "== $f"
+            grep -nE 'error:|Added:|Removed:|NOT PASSED' "$f" | head -40
+          done
+
       - name: Write the App Store Connect API key
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
