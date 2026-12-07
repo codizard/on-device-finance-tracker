@@ -13,7 +13,7 @@ import FinanceCore
 struct LogExpenseIntent: AppIntent {
     static var title: LocalizedStringResource = "Log Expense"
     static var description = IntentDescription(
-        "Quickly log an expense. It is saved on this iPhone only and marked for review in My Private Tally."
+        "Quickly log an expense. It is saved on this device only and marked for review in My Private Tally."
     )
     static var openAppWhenRun: Bool = false
 
