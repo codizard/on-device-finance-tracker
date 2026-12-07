@@ -78,7 +78,7 @@ jobs:
           for f in .build/verify-guardrails.log .build/verify-golden.log; do
             [ -f "$f" ] || continue
             echo "== $f"
-            grep -nE 'error:|Added:|Removed:|NOT PASSED' "$f" | head -40
+            grep -v 'CoreData: ' "$f" | grep -E -A80 'error:|NOT PASSED' | head -200
           done
 
       - name: Write the App Store Connect API key
