@@ -39,7 +39,7 @@ concurrency:
 
 jobs:
   upload:
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       BUILD_NUMBER: ${{ github.run_number }}
@@ -54,6 +54,7 @@ jobs:
 
       - name: Select the newest stable Xcode
         run: |
+          ls -d /Applications/Xcode*.app
           XCODE=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
@@ -70,6 +71,16 @@ jobs:
           export SIM_NAME=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
           echo "Simulator: $SIM_NAME"
           scripts/verify.sh --fast
+
+      - name: Show gate failure details
+        if: failure()
+        run: |
+          xcodebuild -version
+          for f in .build/verify-guardrails.log .build/verify-golden.log; do
+            [ -f "$f" ] || continue
+            echo "== $f"
+            grep -v 'CoreData: ' "$f" | grep -E -A80 'error:|NOT PASSED' | head -200
+          done
 
       - name: Write the App Store Connect API key
         env:

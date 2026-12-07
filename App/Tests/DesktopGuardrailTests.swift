@@ -644,7 +644,7 @@ final class DesktopGuardrailTests: XCTestCase {
         let setCookie = try XCTUnwrap(paired.1.value(forHTTPHeaderField: "Set-Cookie"))
         XCTAssertTrue(setCookie.contains("HttpOnly") && setCookie.contains("Secure") && setCookie.contains("SameSite=Strict"))
         let token = String(setCookie.split(separator: ";")[0].split(separator: "=")[1])
-        let data = try await send("/api/transactions", cookie: token)
+        let data = try await send("/api/transactions?month=2026-11", cookie: token)
         XCTAssertEqual(data.0, 200)
         XCTAssertTrue(data.2.contains("Blue Bottle"))
         XCTAssertNotNil(model.running?.client)

@@ -40,10 +40,12 @@ step "Tenets: no networking, analytics or third-party code"
 NET_BANNED='URLSession|URLRequest|import Network|NWConnection|NWListener|NWBrowser|NWPathMonitor|NWParameters|NWEndpoint|NWProtocol|sec_protocol|NetService|CFStream|CFSocket|getifaddrs|import Darwin|MultipeerConnectivity|WKWebView|SFSafariViewController|https?://|import CloudKit|cloudKitDatabase: *\.(private|automatic)|import Firebase|import Alamofire'
 if grep -rnE "$NET_BANNED" \
      App/Sources App/Widget/Sources App/SharedWithWidget Packages/FinanceCore/Sources | grep -vE '^[^:]+:[0-9]+: *///?' \
-     | sed -E 's#\\?"http://schemas\.openxmlformats\.org/[A-Za-z0-9/._-]*\\?"#"<ooxml-ns>"#g' | grep -E "$NET_BANNED" \
+     | sed -E -e 's#"https://codizard\.github\.io/finance-tracker-privacy/"#"<privacy-policy-url>"#g' -e 's#\\?"http://schemas\.openxmlformats\.org/[A-Za-z0-9/._-]*\\?"#"<ooxml-ns>"#g' | grep -E "$NET_BANNED" \
      | grep -vE '^App/Sources/Desktop/'; then
   # XLSX1: the OOXML namespace names ("http://schemas.openxmlformats.org/…") are XML identifiers written
   # into the workbook, never fetched; they alone are blanked before the re-match above.
+  # PRIVACY1: the Settings privacy-policy Link URL (App Review 5.1.1(i)) is blanked the same way; Link
+  # hands it to Safari, the app never fetches it. Only this exact URL is allowed.
   echo "FAIL: networking or third-party API found above (only App/Sources/Desktop/ may listen, DESKTOP1)"; exit 1
 fi
 # DESKTOP1 seatbelt: the Desktop folder listens and never connects out — no URLSession / URLRequest /
