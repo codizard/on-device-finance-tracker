@@ -30,6 +30,42 @@ everyday purchases, often with a paper receipt in hand; the rest are bills and i
 
 ## Decisions log (newest first)
 
+- **2026-12-08 · CHART1 "Interactive reports" — as built** (read-only; **no stored-schema change**, generation
+  unchanged; no new UserDefaults key). Competitor review (Monarch Money) found every Reports chart was a still
+  picture: you could not read a month's value off a line, see where a month's spending went, or go from a slice to
+  its transactions.
+  - **Decision:** a tap on any Reports chart picks what is under the finger (a tap, not a drag: the charts sit in a
+    scrolling list, and a drag gesture on the chart would swallow scrolls); the readout under the chart
+    says it; the pick stays after the finger lifts and is cleared by the readout's Clear button, by tapping the
+    picked "By month" row again, or by changing report, period, range, grouping or person filter (a pick never
+    outlives its chart).
+    - **Spending by category:** the touched slice grows, the rest fade, the centre shows its name, amount and
+      share; "See transactions" opens the same drill-down as its row.
+    - **Spending over time:** bars are now **stacked by the range's 4 largest categories (parents) + Other**
+      (FinanceCore `Reports.spendingOverTimeByCategory`; each bar still totals exactly `spendingOverTime`). A
+      picked month shows its total and a "<Month> by category" section whose rows open that month's
+      transactions in that category.
+    - **Income vs expense, Account balances, Net worth:** a dashed line at the picked month; the readout shows
+      income / spending / net, each account's balance, or the net worth with "Up $X since <previous month>".
+  - **The "By month" rows are buttons that pick the same month** (selected trait, hint). This is the way in for
+    VoiceOver and Switch Control; the charts keep their spoken summaries and navigable marks.
+  - **How:** FinanceCore `ChartSelection` (pure): `month(for:in:calendar:)` maps the chart's raw date to the
+    month it falls in (clamped at both ends), `sliceIndex(forRunningValue:amounts:)` maps the donut's running-total
+    angle to a slice (zero slices never picked). Views use Swift Charts' `chartXSelection` / `chartAngleSelection`
+    (iOS 17) driven by a `SpatialTapGesture` through `chartGesture` + `ChartProxy.selectXValue` /
+    `selectAngleValue`, and keep their own pick. Legend labels (`CategoryTrend.legendLabels`, a repeated name gets
+    " (2)") and the account months (`AccountBalanceSeries.months`) are FinanceCore too.
+  - **Why not more:** no tooltips floating over the chart (they cover the data at iPhone widths and the readout
+    already sits right under it), no pinch-zoom, no daily buckets (C7), no Dashboard / Accounts-page charts (they
+    stay glanceable; each opens Reports).
+  - Tests: core `ChartSelectionTests` (13: period pick, clamping, gaps, slice running total, zero / negative
+    slices, stacks add up to the trend totals, top N + Other, uncategorized and dangling ids, no spending, top 0, legend labels, account months);
+    UI `InteractiveReportsUITests` (4: trend touch → month + categories → transactions, By month row picks and
+    unpicks and another report clears it, donut touch → See transactions, net worth touch). `NetWorthTrendTests`
+    now finds the "Now" row as a button. Not run here: the full gate and the UI classes (written on Linux, no
+    Xcode) — run `scripts/verify.sh` and `scripts/ui-test.sh InteractiveReportsUITests NetWorthTrendTests` on
+    the Mac and look at the screenshots before release.
+
 - **2026-11-19 · DESKTOP2 "Send a file to the phone" — user decision (widens the DESKTOP1 server scope).** The user
   asked to pick ONE file in the desktop browser and send it to the phone, which opens it in its normal import
   preview; nothing is saved until the user confirms on the phone. They were reminded this widens the approved
@@ -2029,6 +2065,9 @@ off (and Guardrails-reviewed where it touched data) before its commit.
 ## Backlog (ranked; top = next)
 
 1. **Feedback from real use** (path A) goes to the top as it arrives.
+- **CHART1 follow-ups**: run `InteractiveReportsUITests` and `NetWorthTrendTests` and look at their screenshots
+  (stacked-bar colours and legend at the smallest width and in Dark, the donut touch area); decide with real use
+  whether 4 categories + Other is the right split and whether the pick should also filter the Top categories list.
 2. **Run the written-but-unrun UI classes and look at their screenshots** (one host UI run, `scripts/ui-test.sh
    <Class> …`, then `scripts/contact-sheet.swift`): `BudgetSuggestUITests` (BUDSUG1), `BulkEditUITests` (BULK1), `MoveUITests` (MOVE1),
    `PerformanceUITests` (Portfolio P3), `BudgetImportUITests` (BUDIMP1), `CashAheadUITests` (FORECAST1),
