@@ -8,7 +8,9 @@ import FinanceCore
 // Charts APIs used (all iOS 16 unless noted): BarMark/LineMark/AreaMark with `.value(_:_:unit:)`,
 // SectorMark (iOS 17), `.position(by:)`, `.foregroundStyle(by:)`, `chartForegroundStyleScale`,
 // `LineMark(x:y:series:)`, `.symbol(.circle)`, `.interpolationMethod(.monotone)`,
-// `chartXAxis`/`chartYAxis` with `AxisMarks(values:)`, `AxisValueLabel(format:centered:)`.
+// `chartXAxis`/`chartYAxis` with `AxisMarks(values:)`, `AxisValueLabel(format:centered:)`,
+// `RuleMark(x:)` and, for CHART1 "Interactive reports", `chartXSelection(value:)` /
+// `chartAngleSelection(value:)` (iOS 17).
 
 enum ChartAxisFormat {
     /// "$1.2K", "$35K" — compact so axis labels never truncate, with the currency like every other
@@ -86,6 +88,82 @@ enum ChartSpeech {
     }
 }
 
+// MARK: - CHART1 selection
+
+/// CHART1: a tap on a month chart picks the month under the finger
+/// (`FinanceCore.ChartSelection.month`). A tap, not a drag: the charts sit in a scrolling List, and a
+/// drag gesture on a 240 pt chart would swallow scrolls (review finding 1). The pick stays until the
+/// readout's Clear button, another row, or another report clears it.
+struct MonthSelection: ViewModifier {
+    let months: [Date]
+    @Binding var selectedMonth: Date?
+    @State private var raw: Date?
+
+    func body(content: Content) -> some View {
+        content
+            .chartXSelection(value: $raw)
+            .chartGesture { proxy in
+                SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
+            }
+            .onChange(of: raw) { _, new in
+                guard let new,
+                      let month = FinanceCore.ChartSelection.month(for: new, in: months, calendar: .current),
+                      month != selectedMonth else { return }
+                selectedMonth = month
+            }
+    }
+}
+
+extension View {
+    func monthSelection(months: [Date], selectedMonth: Binding<Date?>) -> some View {
+        modifier(MonthSelection(months: months, selectedMonth: selectedMonth))
+    }
+}
+
+enum ChartHighlight {
+    /// Marks of the picked month (or every mark when nothing is picked) are drawn in full; the rest fade.
+    static func opacity(_ month: Date, selected: Date?) -> Double {
+        selected == nil || selected == month ? 1 : 0.35
+    }
+
+    static let hint = "Tap the chart to see a month."
+}
+
+/// The vertical line at the picked month. Hidden from VoiceOver: the readout under the chart says it.
+struct SelectedMonthRule: ChartContent {
+    let month: Date
+
+    var body: some ChartContent {
+        RuleMark(x: .value("Month", month, unit: .month))
+            .foregroundStyle(Color.secondary.opacity(0.6))
+            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            .accessibilityHidden(true)
+    }
+}
+
+/// CHART1: the title line of the readout under a chart, with the one way to clear the pick.
+struct ChartSelectionHeader: View {
+    let title: String
+    let onClear: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("reports.selectionTitle")
+            Spacer()
+            Button(action: onClear) {
+                Label("Clear selection", systemImage: "xmark.circle.fill")
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("reports.clearSelection")
+        }
+    }
+}
+
 // MARK: - Spending by category (donut)
 
 struct CategoryDonutChart: View {
@@ -93,6 +171,13 @@ struct CategoryDonutChart: View {
     let rows: [CategorySpend]
     let totalText: String
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART1: the touched slice (`CategorySpend.id`), nil = none. Kept after the finger lifts.
+    @Binding var selectedId: String?
+    @State private var rawAngle: Double?
+
+    private var selectedRow: CategorySpend? {
+        selectedId.flatMap { id in rows.first { $0.id == id } }
+    }
 
     private var summary: String {
         let top = rows.prefix(3)
@@ -102,32 +187,54 @@ struct CategoryDonutChart: View {
     }
 
     var body: some View {
+        let selected = selectedRow
         ZStack {
             Chart(rows) { row in
                 SectorMark(
                     angle: .value("Amount", ChartValue.of(row.amount)),
                     innerRadius: .ratio(0.62),
+                    outerRadius: .ratio(selected?.id == row.id ? 1 : 0.94),
                     angularInset: 1.5
                 )
                 .cornerRadius(3)
                 .foregroundStyle(Theme.category(row.colorHex, scheme: colorScheme))
+                .opacity(selected == nil || selected?.id == row.id ? 1 : 0.35)
                 .accessibilityLabel(row.name)
                 .accessibilityValue(ChartSpeech.join(Money.format(row.amount, currencyCode: currencyCode), "\(AmountSpeech.percent(row.fraction)) percent"))
             }
             .chartLegend(.hidden)
+            .chartAngleSelection(value: $rawAngle)
+            .chartGesture { proxy in
+                SpatialTapGesture().onEnded { proxy.selectAngleValue(at: proxy.angle(at: $0.location)) }
+            }
+            .onChange(of: rawAngle) { _, new in
+                guard let new,
+                      let index = FinanceCore.ChartSelection.sliceIndex(
+                        forRunningValue: new, amounts: rows.map { ChartValue.of($0.amount) }),
+                      rows[index].id != selectedId else { return }
+                selectedId = rows[index].id
+            }
             .chartSummary(summary)
+            .accessibilityIdentifier("reports.categoryChart")
 
             VStack(spacing: 2) {
-                Text("Total spent")
+                Text(selected?.name ?? "Total spent")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(totalText)
+                    .lineLimit(1)
+                Text(selected.map { Money.format($0.amount, currencyCode: currencyCode) } ?? totalText)
                     .font(.title3.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                if let selected {
+                    Text("\(AmountSpeech.percent(selected.fraction))%")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: 140)
+            .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
         }
         .frame(height: 240)
@@ -135,37 +242,53 @@ struct CategoryDonutChart: View {
     }
 }
 
-// MARK: - Spending over time (monthly bars)
+// MARK: - Spending over time (stacked bars, CHART1)
 
-struct MonthlySpendingChart: View {
-    @Environment(\.accentChoice) private var accentChoice
-    let points: [PeriodAmount]
+/// "Spending over time": one bar per month, stacked by the range's largest categories plus "Other"
+/// (`Reports.spendingOverTimeByCategory`; each bar's height is the month's total spending).
+struct CategoryTrendChart: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let trend: CategoryTrend
     var currencyCode: String = Money.defaultCurrencyCode
+    @Binding var selectedMonth: Date?
 
     private var summary: String {
-        var text = "Monthly spending bar chart, \(points.count) months"
-        if let highest = points.max(by: { $0.amount < $1.amount }), highest.amount > 0 {
+        var text = "Monthly spending bar chart, \(trend.totals.count) months, stacked by category"
+        if let highest = trend.totals.max(by: { $0.amount < $1.amount }), highest.amount > 0 {
             text += ". Highest: \(ChartSpeech.month(highest.start)), \(ChartSpeech.money(highest.amount, currencyCode))"
         }
         return text + "."
     }
 
     var body: some View {
-        Chart(points) { point in
-            BarMark(
-                x: .value("Month", point.start, unit: .month),
-                y: .value("Spending", ChartValue.of(point.amount))
-            )
-            .foregroundStyle(Theme.accent(accentChoice).gradient)
-            .cornerRadius(4)
-            .accessibilityLabel(ChartSpeech.month(point.start))
-            .accessibilityValue(ChartSpeech.money(point.amount, currencyCode))
+        let labels = trend.legendLabels
+        Chart {
+            ForEach(trend.amounts) { item in
+                BarMark(
+                    x: .value("Month", item.start, unit: .month),
+                    y: .value("Spending", ChartValue.of(item.amount))
+                )
+                .foregroundStyle(by: .value("Category", labels[item.seriesId] ?? ""))
+                .opacity(ChartHighlight.opacity(item.start, selected: selectedMonth))
+                .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(item.start), labels[item.seriesId] ?? ""))
+                .accessibilityValue(ChartSpeech.money(item.amount, currencyCode))
+            }
+            if let selectedMonth {
+                SelectedMonthRule(month: selectedMonth)
+            }
         }
+        .chartForegroundStyleScale(
+            domain: trend.series.map { labels[$0.id] ?? $0.name },
+            range: trend.series.map { Theme.category($0.colorHex, scheme: colorScheme) }
+        )
+        .chartLegend(position: .bottom, alignment: .leading)
+        .monthSelection(months: trend.totals.map(\.start), selectedMonth: $selectedMonth)
         .chartSummary(summary)
-        .monthXAxis(monthCount: points.count)
+        .monthXAxis(monthCount: trend.totals.count)
         .compactYAxis(currencyCode: currencyCode)
-        .frame(height: 240)
+        .frame(height: 260)
         .padding(.vertical, 8)
+        .accessibilityIdentifier("reports.trendChart")
     }
 }
 
@@ -175,6 +298,8 @@ struct IncomeExpenseChart: View {
     let points: [IncomeExpensePoint]
 
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART1: the touched month (start of month), nil = none.
+    @Binding var selectedMonth: Date?
 
     static let incomeLabel = "Income"
     static let expenseLabel = "Expense"
@@ -198,6 +323,7 @@ struct IncomeExpenseChart: View {
                 .foregroundStyle(by: .value("Series", Self.incomeLabel))
                 .position(by: .value("Series", Self.incomeLabel))
                 .cornerRadius(3)
+                .opacity(ChartHighlight.opacity(point.month, selected: selectedMonth))
                 .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(point.month), Self.incomeLabel))
                 .accessibilityValue(ChartSpeech.money(point.income, currencyCode))
 
@@ -208,6 +334,7 @@ struct IncomeExpenseChart: View {
                 .foregroundStyle(by: .value("Series", Self.expenseLabel))
                 .position(by: .value("Series", Self.expenseLabel))
                 .cornerRadius(3)
+                .opacity(ChartHighlight.opacity(point.month, selected: selectedMonth))
                 .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(point.month), Self.expenseLabel))
                 .accessibilityValue(ChartSpeech.money(point.expense, currencyCode))
             }
@@ -222,8 +349,13 @@ struct IncomeExpenseChart: View {
                 .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(point.month), Self.netLabel))
                 .accessibilityValue(ChartSpeech.money(point.net, currencyCode))
             }
+            if let selectedMonth {
+                SelectedMonthRule(month: selectedMonth)
+            }
         }
+        .monthSelection(months: points.map(\.month), selectedMonth: $selectedMonth)
         .chartSummary(summary)
+        .accessibilityIdentifier("reports.cashFlowChart")
         .chartForegroundStyleScale([
             Self.incomeLabel: Theme.positive,
             Self.expenseLabel: Theme.negative.opacity(0.75),
@@ -242,6 +374,8 @@ struct IncomeExpenseChart: View {
 struct AccountBalancesChart: View {
     let series: [AccountBalanceSeries]
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART1: the touched month (start of month), nil = none.
+    @Binding var selectedMonth: Date?
 
     private var summary: String {
         let count = series.count
@@ -265,8 +399,13 @@ struct AccountBalancesChart: View {
                     .accessibilityValue(ChartSpeech.money(point.balance, currencyCode))
                 }
             }
+            if let selectedMonth {
+                SelectedMonthRule(month: selectedMonth)
+            }
         }
+        .monthSelection(months: AccountBalanceSeries.months(series), selectedMonth: $selectedMonth)
         .chartSummary(summary)
+        .accessibilityIdentifier("reports.balancesChart")
         .chartLegend(position: .bottom, alignment: .leading)
         .monthXAxis(monthCount: series.first?.points.count ?? 0)
         .compactYAxis(currencyCode: currencyCode)
@@ -281,6 +420,8 @@ struct NetWorthChart: View {
     @Environment(\.accentChoice) private var accentChoice
     let points: [BalancePoint]
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART1: the touched month (start of month), nil = none.
+    @Binding var selectedMonth: Date?
 
     private var summary: String {
         guard let first = points.first, let last = points.last else { return "Net worth chart, no data." }
@@ -292,33 +433,40 @@ struct NetWorthChart: View {
         // data like the Accounts page, so the same months look the same in both. The area fills from
         // the bottom of that domain, not from $0.
         let domain = BalanceTrend.chartDomain(points)
-        Chart(points) { point in
-            AreaMark(
-                x: .value("Month", point.month, unit: .month),
-                yStart: .value("Net worth", domain.lowerBound),
-                yEnd: .value("Net worth", ChartValue.of(point.balance))
-            )
-            .foregroundStyle(
-                LinearGradient(
-                    colors: [Theme.accent(accentChoice).opacity(0.30), Theme.accent(accentChoice).opacity(0.02)],
-                    startPoint: .top,
-                    endPoint: .bottom
+        Chart {
+            ForEach(points) { point in
+                AreaMark(
+                    x: .value("Month", point.month, unit: .month),
+                    yStart: .value("Net worth", domain.lowerBound),
+                    yEnd: .value("Net worth", ChartValue.of(point.balance))
                 )
-            )
-            .interpolationMethod(.monotone)
-            .accessibilityHidden(true) // the line below carries the values
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [Theme.accent(accentChoice).opacity(0.30), Theme.accent(accentChoice).opacity(0.02)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .interpolationMethod(.monotone)
+                .accessibilityHidden(true) // the line below carries the values
 
-            LineMark(
-                x: .value("Month", point.month, unit: .month),
-                y: .value("Net worth", ChartValue.of(point.balance))
-            )
-            .foregroundStyle(Theme.accent(accentChoice))
-            .symbol(.circle)
-            .interpolationMethod(.monotone)
-            .accessibilityLabel(ChartSpeech.month(point.month))
-            .accessibilityValue(ChartSpeech.money(point.balance, currencyCode))
+                LineMark(
+                    x: .value("Month", point.month, unit: .month),
+                    y: .value("Net worth", ChartValue.of(point.balance))
+                )
+                .foregroundStyle(Theme.accent(accentChoice))
+                .symbol(.circle)
+                .interpolationMethod(.monotone)
+                .accessibilityLabel(ChartSpeech.month(point.month))
+                .accessibilityValue(ChartSpeech.money(point.balance, currencyCode))
+            }
+            if let selectedMonth {
+                SelectedMonthRule(month: selectedMonth)
+            }
         }
+        .monthSelection(months: points.map(\.month), selectedMonth: $selectedMonth)
         .chartSummary(summary)
+        .accessibilityIdentifier("reports.netWorthChart")
         .chartYScale(domain: domain)
         .monthXAxis(monthCount: points.count)
         .compactYAxis(currencyCode: currencyCode)

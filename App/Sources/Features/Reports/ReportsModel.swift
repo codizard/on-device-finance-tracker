@@ -8,6 +8,8 @@ import FinanceCore
 // FinanceCore symbols relied on (verified against Packages/FinanceCore/Sources/FinanceCore/Reports):
 //   Reports.spendingByCategory(transactions:categories:in:rollUpToParent:) -> [CategorySpend]
 //   Reports.spendingOverTime(transactions:in:bucket:calendar:categoryIds:) -> [PeriodAmount]
+//   Reports.spendingOverTimeByCategory(transactions:categories:in:bucket:calendar:top:) -> CategoryTrend (CHART1)
+//   ChartSelection.month(for:in:calendar:) / .sliceIndex(forRunningValue:amounts:) (CHART1 picks)
 //   Reports.incomeVsExpense(transactions:in:calendar:) -> [IncomeExpensePoint]
 //   Reports.accountBalancesOverTime(accounts:transactions:valuations:in:now:calendar:) -> [AccountBalanceSeries]
 //   Reports.netWorthOverTime(accounts:transactions:valuations:in:now:calendar:) -> [BalancePoint]
