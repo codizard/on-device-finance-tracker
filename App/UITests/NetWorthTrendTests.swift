@@ -98,7 +98,8 @@ final class NetWorthTrendTests: FinanceUITestCase {
         XCTAssertTrue(app.buttons["Net Worth"].isSelected, "opens the Net worth report")
         let reportHeadline = wait(element(containing: "Net worth, ")).label
         XCTAssertEqual(amount(in: reportHeadline, after: "Net worth, "), net, "Reports' last point = the headline")
-        let nowRow = element(containing: "Now, ")
+        // CHART1: the "By month" rows are buttons that pick their month on the chart.
+        let nowRow = element(containing: "Now, ", .button)
         scrollTo(nowRow)
         XCTAssertEqual(amount(in: nowRow.label), net, "the Now row = the headline: \(nowRow.label)")
         snap("02-reports-net-worth-from-accounts")

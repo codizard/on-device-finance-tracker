@@ -5,6 +5,9 @@ import FinanceCore
 
 /// Reports (spec §Reports, Monarch-style): five charts behind a segmented control, a shared
 /// period picker, and drill-down from a spending category to its transactions.
+/// CHART1 "Interactive reports": a touch or drag on a chart picks a slice or month; the readout
+/// under the chart shows its numbers and, for spending, links to the transactions behind it. The
+/// "By month" rows pick the same month (the way in for VoiceOver and Switch Control).
 /// Shown inside the More tab's NavigationStack owned by RootView — do not add another one here.
 /// Every number comes from `FinanceCore.Reports`; see ReportsModel.swift for the exact calls.
 struct ReportsView: View {
@@ -21,6 +24,11 @@ struct ReportsView: View {
     @State private var period: ReportPeriod
     @State private var trendRange: TrendRange = .sixMonths
     @State private var rollUpToParent = true
+    /// CHART1: the picked month (start of month) of the month charts, and the picked slice
+    /// (`CategorySpend.id`) of the donut. Cleared when the report, period, range, grouping or person
+    /// filter changes, so a pick never outlives the chart it was made on.
+    @State private var selectedMonth: Date?
+    @State private var selectedCategoryId: String?
     /// Whether this visit shows the one-time net worth caption (ACC-8a); nil until Net worth shows.
     @State private var showsNetWorthNotice: Bool?
     /// Household view, shared with the Dashboard and Transactions (only shown for a household).
@@ -144,7 +152,7 @@ struct ReportsView: View {
             case .byCategory:
                 categorySections(txns: txns, cats: cats)
             case .overTime:
-                overTimeSections(txns: txns)
+                overTimeSections(txns: txns, cats: cats)
             case .incomeVsExpense:
                 incomeExpenseSections(txns: txns)
             case .accountBalances:
@@ -155,6 +163,11 @@ struct ReportsView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Reports")
+        .onChange(of: kind) { clearSelection() }
+        .onChange(of: period) { clearSelection() }
+        .onChange(of: trendRange) { clearSelection() }
+        .onChange(of: rollUpToParent) { clearSelection() }
+        .onChange(of: activeFilter) { clearSelection() }
         .toolbar {
             if accounts.isHousehold {
                 ToolbarItem(placement: .primaryAction) {
@@ -179,7 +192,24 @@ struct ReportsView: View {
                          message: "No expenses in \(period.title.lowercased()).")
         } else {
             Section {
-                CategoryDonutChart(rows: rows, totalText: money(rows.displayTotal), currencyCode: currencyCode)
+                CategoryDonutChart(rows: rows, totalText: money(rows.displayTotal), currencyCode: currencyCode,
+                                   selectedId: $selectedCategoryId)
+                if let selected = rows.first(where: { $0.id == selectedCategoryId }) {
+                    ChartSelectionHeader(title: selected.name) { clearSelection() }
+                    NavigationLink {
+                        ReportCategoryTransactionsView(
+                            title: selected.name,
+                            filter: ReportCategoryFilter(spend: selected, rolledUp: rollUpToParent, categories: cats),
+                            interval: interval,
+                            currencyCode: currencyCode
+                        )
+                    } label: {
+                        Text("See transactions")
+                    }
+                    .accessibilityIdentifier("reports.selectionTransactions")
+                } else {
+                    selectionHint("Tap the chart to see a category.")
+                }
             }
 
             whatChangedSection(txns: txns, cats: cats)
@@ -249,28 +279,42 @@ struct ReportsView: View {
     // MARK: - Spending over time
 
     @ViewBuilder
-    private func overTimeSections(txns: [FinanceCore.Transaction]) -> some View {
-        let points = Reports.spendingOverTime(
-            transactions: txns, in: trendRange.interval(calendar: calendar), bucket: .month, calendar: calendar
+    private func overTimeSections(txns: [FinanceCore.Transaction], cats: [FinanceCore.Category]) -> some View {
+        let trend = Reports.spendingOverTimeByCategory(
+            transactions: txns, categories: cats, in: trendRange.interval(calendar: calendar),
+            bucket: .month, calendar: calendar
         )
+        let points = trend.totals
 
         if points.allSatisfy({ $0.amount == 0 }) {
             emptySection("No Spending", systemImage: "chart.bar",
                          message: "No expenses in the last \(trendRange.title).")
         } else {
             Section {
-                MonthlySpendingChart(points: points, currencyCode: currencyCode)
+                CategoryTrendChart(trend: trend, currencyCode: currencyCode, selectedMonth: $selectedMonth)
+                if let selected = points.first(where: { $0.start == selectedMonth }) {
+                    ChartSelectionHeader(title: "\(monthTitle(selected.start)) · \(money(selected.amount))") {
+                        clearSelection()
+                    }
+                } else {
+                    selectionHint(ChartHighlight.hint)
+                }
+            }
+            if let selected = points.first(where: { $0.start == selectedMonth }) {
+                monthCategoriesSection(month: DateInterval(start: selected.start, end: selected.end),
+                                       txns: txns, cats: cats)
             }
             Section("By month") {
                 ForEach(points.reversed()) { point in
-                    HStack {
-                        Text(point.start.formatted(.dateTime.month(.wide).year()))
-                        Spacer()
-                        Text(money(point.amount))
-                            .monospacedDigit()
-                            .foregroundStyle(point.amount == 0 ? Color.secondary : Color.primary)
+                    monthButton(point.start) {
+                        HStack {
+                            Text(monthTitle(point.start))
+                            Spacer()
+                            Text(money(point.amount))
+                                .monospacedDigit()
+                                .foregroundStyle(point.amount == 0 ? Color.secondary : Color.primary)
+                        }
                     }
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -289,24 +333,25 @@ struct ReportsView: View {
                          message: "Nothing recorded in \(period.title.lowercased()).")
         } else {
             Section {
-                IncomeExpenseChart(points: points, currencyCode: currencyCode)
+                IncomeExpenseChart(points: points, currencyCode: currencyCode, selectedMonth: $selectedMonth)
+                if let selected = points.first(where: { $0.month == selectedMonth }) {
+                    ChartSelectionHeader(title: monthTitle(selected.month)) { clearSelection() }
+                    incomeExpenseMetrics(selected)
+                        .accessibilityIdentifier("reports.selectionValue")
+                } else {
+                    selectionHint(ChartHighlight.hint)
+                }
             }
             Section("By month") {
                 ForEach(points.reversed()) { point in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(point.month.formatted(.dateTime.month(.wide).year()))
-                            .font(.subheadline.weight(.semibold))
-                        HStack {
-                            metric("Income", money(point.income), color: Theme.positive)
-                            Spacer()
-                            metric("Spending", money(point.expense), color: .primary)
-                            Spacer()
-                            metric("Net", money(point.net), color: point.net < 0 ? Theme.negative : Theme.positive,
-                                   spoken: AmountSpeech.signed(point.net, currencyCode: currencyCode))
+                    monthButton(point.month) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(monthTitle(point.month))
+                                .font(.subheadline.weight(.semibold))
+                            incomeExpenseMetrics(point)
                         }
+                        .padding(.vertical, 2)
                     }
-                    .padding(.vertical, 2)
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -328,7 +373,30 @@ struct ReportsView: View {
                          message: "Add an account to see its balance over time.")
         } else {
             Section {
-                AccountBalancesChart(series: series, currencyCode: currencyCode)
+                AccountBalancesChart(series: series, currencyCode: currencyCode, selectedMonth: $selectedMonth)
+                if let month = selectedMonth, AccountBalanceSeries.months(series).contains(month) {
+                    ChartSelectionHeader(title: balanceMonthTitle(month, series.flatMap(\.points))) { clearSelection() }
+                    ForEach(series) { account in
+                        if let point = account.points.first(where: { $0.month == month }) {
+                            HStack {
+                                Text(account.name)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(money(point.balance))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                    .layoutPriority(1)
+                                    .foregroundStyle(point.balance < 0 ? Theme.negative : Color.primary)
+                                    .accessibilityLabel(AmountSpeech.signed(point.balance, currencyCode: currencyCode))
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("reports.selectionValue")
+                        }
+                    }
+                } else {
+                    selectionHint(ChartHighlight.hint)
+                }
             }
             Section {
                 ForEach(series) { account in
@@ -417,19 +485,35 @@ struct ReportsView: View {
                 }
                 // One point (this month only) is no trend: the list below has it.
                 if points.count >= 2 {
-                    NetWorthChart(points: points, currencyCode: currencyCode)
+                    NetWorthChart(points: points, currencyCode: currencyCode, selectedMonth: $selectedMonth)
+                    if let index = points.firstIndex(where: { $0.month == selectedMonth }) {
+                        let point = points[index]
+                        ChartSelectionHeader(title: "\(point.isNow ? "Now" : monthTitle(point.month)) · \(money(point.balance))") {
+                            clearSelection()
+                        }
+                        if index > 0, let change = BalanceTrend(points: [points[index - 1], point]) {
+                            Text(change.text(money: money, calendar: calendar))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("reports.selectionValue")
+                        }
+                    } else {
+                        selectionHint(ChartHighlight.hint)
+                    }
                 }
             }
             Section {
                 ForEach(points.reversed()) { point in
-                    HStack {
-                        Text(point.isNow ? "Now" : point.month.formatted(.dateTime.month(.wide).year()))
-                        Spacer()
-                        Text(money(point.balance))
-                            .monospacedDigit()
-                            .accessibilityLabel(AmountSpeech.signed(point.balance, currencyCode: currencyCode))
+                    // With one point there is no chart to pick on: a plain row.
+                    monthButton(point.month, enabled: points.count >= 2) {
+                        HStack {
+                            Text(point.isNow ? "Now" : monthTitle(point.month))
+                            Spacer()
+                            Text(money(point.balance))
+                                .monospacedDigit()
+                                .accessibilityLabel(AmountSpeech.signed(point.balance, currencyCode: currencyCode))
+                        }
                     }
-                    .accessibilityElement(children: .combine)
                 }
             } header: {
                 Text("By month")
@@ -528,6 +612,104 @@ struct ReportsView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(spoken ?? value)")
+    }
+
+    // MARK: - CHART1 selection pieces
+
+    private func clearSelection() {
+        selectedMonth = nil
+        selectedCategoryId = nil
+    }
+
+    private func monthTitle(_ month: Date) -> String {
+        month.formatted(.dateTime.month(.wide).year())
+    }
+
+    /// "October 2026" for a month end, "Now" when every account's point in that month is the now point.
+    private func balanceMonthTitle(_ month: Date, _ points: [BalancePoint]) -> String {
+        let inMonth = points.filter { $0.month == month }
+        return !inMonth.isEmpty && inMonth.allSatisfy(\.isNow) ? "Now" : monthTitle(month)
+    }
+
+    /// The one-line hint under a chart while nothing is picked.
+    private func selectionHint(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true) // VoiceOver picks a month from the rows below instead
+    }
+
+    /// A "By month" row that picks its month (tap again on the picked one to clear it). Not
+    /// `enabled`: the plain row, as before CHART1.
+    @ViewBuilder
+    private func monthButton<RowLabel: View>(_ month: Date, enabled: Bool = true,
+                                             @ViewBuilder label: () -> RowLabel) -> some View {
+        if enabled {
+            pickRow(month, label: label())
+        } else {
+            label()
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func pickRow<RowLabel: View>(_ month: Date, label: RowLabel) -> some View {
+        let isSelected = selectedMonth == month
+        return Button {
+            selectedMonth = isSelected ? nil : month
+        } label: {
+            label
+                .contentShape(Rectangle())
+                // Merge the row's texts into one element so it reads (and is queryable) as a single
+                // button for VoiceOver, instead of its inner Text labels showing as separate elements.
+                .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(isSelected ? Color.secondary.opacity(0.15) : nil)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint(isSelected ? "Clears the selection" : "Shows this month above")
+        .accessibilityIdentifier("reports.month")
+    }
+
+    /// Income, Spending and Net of one month, as in the "By month" rows.
+    private func incomeExpenseMetrics(_ point: IncomeExpensePoint) -> some View {
+        HStack {
+            metric("Income", money(point.income), color: Theme.positive)
+            Spacer()
+            metric("Spending", money(point.expense), color: .primary)
+            Spacer()
+            metric("Net", money(point.net), color: point.net < 0 ? Theme.negative : Theme.positive,
+                   spoken: AmountSpeech.signed(point.net, currencyCode: currencyCode))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The picked month's spending by category (grouped into parents), each row opening its
+    /// transactions in that month — the same rows and drill-down as Spending by category.
+    @ViewBuilder
+    private func monthCategoriesSection(month: DateInterval, txns: [FinanceCore.Transaction],
+                                        cats: [FinanceCore.Category]) -> some View {
+        let rows = Reports.spendingByCategory(transactions: txns, categories: cats, in: month, rollUpToParent: true)
+        let categoryById = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // A month with no spending (early in this month, say) has no section at all.
+        if !rows.isEmpty {
+            Section {
+                ForEach(rows) { row in
+                    NavigationLink {
+                        ReportCategoryTransactionsView(
+                            title: row.name,
+                            filter: ReportCategoryFilter(spend: row, rolledUp: true, categories: cats),
+                            interval: month,
+                            currencyCode: currencyCode
+                        )
+                    } label: {
+                        categoryRow(row, symbolName: row.categoryId.flatMap { categoryById[$0]?.symbolName })
+                    }
+                    .accessibilityIdentifier("reports.selectionCategory")
+                }
+            } header: {
+                Text("\(monthTitle(month.start)) by category")
+            }
+        }
     }
 
     private func emptySection(_ title: String, systemImage: String, message: String) -> some View {
