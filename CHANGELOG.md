@@ -13,6 +13,10 @@ Wi-Fi-only "Open on Desktop" server. The data stays on the user's devices.
 
 ### Added
 
+- **Interactive reports.** Tap any Reports chart to see that month
+  or category. Spending over time is stacked by your largest categories, and
+  a picked month or slice links straight to its transactions. The "By month"
+  rows pick the same month, so it also works with VoiceOver.
 - **Fast expense entry.** Log an expense in three taps plus the amount; scan a
   paper receipt to fill the merchant, amount, and date for the user to confirm.
 - **Accounts for a household.** Record spending and income for Me, Partner, or
