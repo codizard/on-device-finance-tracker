@@ -137,27 +137,29 @@ final class QuickFixesF1Tests: FinanceUITestCase {
 
     // MARK: 3. One compact quick-add row
 
-    func testQuickAddIsOneRowWithAddTransactionAndCamera() {
+    func testScanReceiptCardAndFloatingAddButton() {
         launch(sampleData: true)
-        let add = wait(id("dashboard.addTransaction"))
         let scan = wait(id("dashboard.scanReceipt"))
         XCTAssertEqual(scan.label, "Scan Receipt")
-        XCTAssertLessThan(abs(add.frame.midY - scan.frame.midY), 4, "one row")
-        XCTAssertLessThan(scan.frame.width, add.frame.width, "the camera is the small button")
-        XCTAssertLessThan(add.frame.height, 80, "compact")
-        snap("04-quick-add-row")
+        XCTAssertLessThan(scan.frame.height, 80, "the scan card is compact")
+        // Adding by hand is the floating + button: always on screen, not a mid-list button.
+        let add = wait(id("dashboard.addTransaction"))
+        XCTAssertTrue(add.isHittable, "the floating + is visible without scrolling")
+        snap("04-scan-card-and-floating-add")
         add.tap()
         wait(id("entry.amount"))
         app.buttons["Cancel"].tap()
         waitGone(id("entry.amount"))
     }
 
-    func testQuickAddRowAtAccessibilityXL() {
+    func testScanCardAndFloatingAddAtAccessibilityXL() {
         launch(sampleData: true, contentSize: "UICTContentSizeCategoryAccessibilityXL")
         let add = wait(id("dashboard.addTransaction"))
-        let scan = wait(id("dashboard.scanReceipt"))
-        XCTAssertTrue(add.isHittable && scan.isHittable)
-        snap("05-quick-add-row-ax-xl")
+        XCTAssertTrue(add.isHittable, "the floating + is hittable at AX XL")
+        let scan = id("dashboard.scanReceipt")
+        scrollTo(scan)
+        XCTAssertTrue(wait(scan).isHittable)
+        snap("05-scan-and-add-ax-xl")
     }
 
     // MARK: 4–6. Accounts by balance, top 3 + See all, Updated date, totals
