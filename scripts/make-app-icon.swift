@@ -1,9 +1,9 @@
 // Renders the app icon (App/Resources/Assets.xcassets/AppIcon.appiconset/*.png) with Core Graphics.
 // Run on a Mac from the repo root: `swift scripts/make-app-icon.swift`
-// No third-party art: a green square (Theme accent green family, #1EA67A) with three white rising
-// bars and a "$" coin above them. iOS rounds the corners itself, so the square is full bleed and opaque.
-// Three 1024x1024 variants (iOS 18 single-size icon): Light (any), Dark, Tinted (grayscale glyph on
-// black; the system tints it).
+// No third-party art: a green gradient (Theme accent green family) with a shield (your money is
+// private and protected — everything stays on the iPhone), a rising area chart (tracking spending,
+// budgets and net worth over time) and a "$". iOS rounds the corners itself; the square is full bleed.
+// Three 1024x1024 variants (iOS 18 single-size icon): Light (any), Dark, Tinted (grayscale on black).
 import AppKit
 import CoreGraphics
 
@@ -17,24 +17,34 @@ func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
 
 struct Style {
     let file: String
-    /// Background gradient, top to bottom.
     let top: CGColor
     let bottom: CGColor
-    /// Chart line, coin rim and the faint grid.
-    let glyph: CGColor
-    let coinFill: CGColor
-    let coinMark: CGColor
-    let grid: CGColor
+    let shield: CGColor
+    /// Chart line, "$" and area fill base colour.
+    let mark: CGColor
+    let shadow: Bool
 }
 
 let styles = [
-    Style(file: "AppIcon.png", top: rgb(0x26D19A), bottom: rgb(0x177D5C), glyph: rgb(0xFFFFFF),
-          coinFill: rgb(0xFFFFFF), coinMark: rgb(0x1EA67A), grid: rgb(0xFFFFFF, 0.18)),
-    Style(file: "AppIcon-Dark.png", top: rgb(0x16201C), bottom: rgb(0x0A0F0D), glyph: rgb(0x26D19A),
-          coinFill: rgb(0x26D19A), coinMark: rgb(0x0A0F0D), grid: rgb(0x26D19A, 0.16)),
-    Style(file: "AppIcon-Tinted.png", top: rgb(0x000000), bottom: rgb(0x000000), glyph: rgb(0xFFFFFF),
-          coinFill: rgb(0xFFFFFF), coinMark: rgb(0x000000), grid: rgb(0xFFFFFF, 0.16)),
+    Style(file: "AppIcon.png", top: rgb(0x34E0A8), bottom: rgb(0x0F6E50),
+          shield: rgb(0xFFFFFF), mark: rgb(0x0F6E50), shadow: true),
+    Style(file: "AppIcon-Dark.png", top: rgb(0x1A2621), bottom: rgb(0x080C0A),
+          shield: rgb(0x34E0A8), mark: rgb(0x08130E), shadow: true),
+    Style(file: "AppIcon-Tinted.png", top: rgb(0x000000), bottom: rgb(0x000000),
+          shield: rgb(0xFFFFFF), mark: rgb(0x000000), shadow: false),
 ]
+
+func tintedSymbol(_ name: String, pointSize: CGFloat, weight: NSFont.Weight, color: CGColor) -> NSImage? {
+    guard let base = NSImage(systemSymbolName: name, accessibilityDescription: name) else { return nil }
+    guard let symbol = base.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)) else { return nil }
+    let image = NSImage(size: symbol.size)
+    image.lockFocus()
+    symbol.draw(at: .zero, from: NSRect(origin: .zero, size: symbol.size), operation: .sourceOver, fraction: 1)
+    NSColor(cgColor: color)?.set()
+    NSRect(origin: .zero, size: symbol.size).fill(using: .sourceAtop)
+    image.unlockFocus()
+    return image
+}
 
 func render(_ style: Style) throws {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -43,45 +53,76 @@ func render(_ style: Style) throws {
         throw NSError(domain: "icon", code: 1)
     }
     let s = CGFloat(size)
+    let cx = s * 0.5
 
-    // Background (Core Graphics' origin is bottom-left: "top" is drawn at y = s).
+    // Background gradient.
     let gradient = CGGradient(colorsSpace: space, colors: [style.bottom, style.top] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: s), options: [])
+    ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: s, y: s), options: [])
 
-    // Three rising bars, rounded.
-    ctx.setFillColor(style.glyph)
-    let barWidth = s * 0.15
-    let gap = s * 0.06
-    let baseY = s * 0.17
-    let heights: [CGFloat] = [0.18, 0.29, 0.40]
-    for (i, h) in heights.enumerated() {
-        let x = s * 0.215 + CGFloat(i) * (barWidth + gap)
-        let rect = CGRect(x: x, y: baseY, width: barWidth, height: s * h)
-        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: barWidth * 0.3, cornerHeight: barWidth * 0.3, transform: nil))
+    // Shield with a soft shadow.
+    guard let shield = tintedSymbol("shield.fill", pointSize: s * 0.5, weight: .bold, color: style.shield) else {
+        throw NSError(domain: "icon", code: 4)
     }
-    ctx.fillPath()
-    // A faint baseline under the bars.
-    ctx.setFillColor(style.grid)
-    ctx.fill(CGRect(x: s * 0.18, y: baseY - s * 0.045, width: s * 0.64, height: s * 0.02))
-
-    // A coin with "$" above the tallest bar: money, going up.
-    let center = CGPoint(x: s * 0.71, y: s * 0.75)
-    let radius = s * 0.13
-    ctx.setFillColor(style.coinFill)
-    ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-    ctx.setStrokeColor(style.coinMark)
-    ctx.setLineWidth(s * 0.014)
-    let inner = radius * 0.78
-    ctx.strokeEllipse(in: CGRect(x: center.x - inner, y: center.y - inner, width: inner * 2, height: inner * 2))
+    let targetH = s * 0.66
+    let scale = targetH / shield.size.height
+    let w = shield.size.width * scale
+    let h = shield.size.height * scale
+    let shieldRect = CGRect(x: cx - w / 2, y: s * 0.5 - h / 2, width: w, height: h)
     let ns = NSGraphicsContext(cgContext: ctx, flipped: false)
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = ns
-    let font = NSFont.systemFont(ofSize: radius * 1.25, weight: .heavy)
-    let text = NSAttributedString(string: "$", attributes: [
-        .font: font, .foregroundColor: NSColor(cgColor: style.coinMark) ?? .black,
+    if style.shadow {
+        let sh = NSShadow()
+        sh.shadowColor = NSColor(cgColor: rgb(0x00180F, 0.28))
+        sh.shadowOffset = NSSize(width: 0, height: -s * 0.013)
+        sh.shadowBlurRadius = s * 0.03
+        sh.set()
+    }
+    shield.draw(in: shieldRect, from: NSRect(origin: .zero, size: shield.size), operation: .sourceOver, fraction: 1)
+    NSGraphicsContext.restoreGraphicsState()
+
+    // Rising area chart inside the shield.
+    let pts = [
+        CGPoint(x: s * 0.375, y: s * 0.445),
+        CGPoint(x: s * 0.45,  y: s * 0.475),
+        CGPoint(x: s * 0.545, y: s * 0.46),
+        CGPoint(x: s * 0.625, y: s * 0.535),
+    ]
+    let baseY = s * 0.40
+    // Area fill (translucent).
+    let area = CGMutablePath()
+    area.move(to: CGPoint(x: pts.first!.x, y: baseY))
+    pts.forEach { area.addLine(to: $0) }
+    area.addLine(to: CGPoint(x: pts.last!.x, y: baseY))
+    area.closeSubpath()
+    ctx.setFillColor(style.mark.copy(alpha: 0.28) ?? style.mark)
+    ctx.addPath(area)
+    ctx.fillPath()
+    // Line.
+    let line = CGMutablePath()
+    line.move(to: pts.first!)
+    pts.dropFirst().forEach { line.addLine(to: $0) }
+    ctx.setStrokeColor(style.mark)
+    ctx.setLineWidth(s * 0.022)
+    ctx.setLineJoin(.round)
+    ctx.setLineCap(.round)
+    ctx.addPath(line)
+    ctx.strokePath()
+    // End marker (the latest point).
+    ctx.setFillColor(style.mark)
+    let dot = s * 0.026
+    ctx.fillEllipse(in: CGRect(x: pts.last!.x - dot, y: pts.last!.y - dot, width: dot * 2, height: dot * 2))
+
+    // "$" high-left in the shield.
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = ns
+    let font = NSFont.systemFont(ofSize: s * 0.15, weight: .heavy)
+    let dollar = NSAttributedString(string: "$", attributes: [
+        .font: font, .foregroundColor: NSColor(cgColor: style.mark) ?? .black,
     ])
-    let textSize = text.size()
-    text.draw(at: CGPoint(x: center.x - textSize.width / 2, y: center.y - textSize.height / 2 - font.descender / 2))
+    let dollarSize = dollar.size()
+    dollar.draw(at: CGPoint(x: s * 0.44 - dollarSize.width / 2,
+                            y: s * 0.60 - dollarSize.height / 2 - font.descender / 2))
     NSGraphicsContext.restoreGraphicsState()
 
     guard let image = ctx.makeImage() else { throw NSError(domain: "icon", code: 2) }
