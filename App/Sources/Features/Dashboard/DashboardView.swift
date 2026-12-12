@@ -42,6 +42,8 @@ struct DashboardView: View {
     @AppStorage(MonthReviewNotice.seenKey) private var monthReviewSeen: String?
     /// MOVE1: the empty state's "Move from another app" line was hidden. Read only here (written by the checklist).
     @AppStorage(MoveChecklistNotice.dismissedKey) private var moveLineDismissed = false
+    /// The welcome card shows on an empty store until the user taps its ✕ (then it stays hidden).
+    @AppStorage("dashboard.welcomeDismissed") private var welcomeDismissed = false
     /// The snapshot maps every record and runs FinanceCore; recompute only when data or the day changes.
     @State private var snapshotCache = RenderCache<SnapshotKey, DashboardSnapshot>()
     /// P3's optional Performance card: gains and allocation of the investments in view (only built
@@ -218,21 +220,29 @@ struct DashboardView: View {
                     .accessibilityIdentifier("dashboard.sortLine")
                 }
             }
-            if !context.hasTransactions {
+            if !context.hasTransactions && !welcomeDismissed {
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Welcome to My Private Tally")
-                            .font(.headline)
-                            .accessibilityIdentifier("dashboard.welcome")
-                        Text("Everything stays on this iPhone. Add your first transaction to see your month at a glance.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        // The quick-add row has the same button: one per screen (one way to do a thing).
-                        if !layout.visibleCards.contains(.scanReceipt) {
-                            Button("Add Transaction") { isPresentingEntry = true }
-                                .prominentButton()
-                                .padding(.top, 4)
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Welcome to My Private Tally")
+                                .font(.headline)
+                                .accessibilityIdentifier("dashboard.welcome")
+                            Text("Everything stays on this iPhone. Tap + to add your first transaction and see your month at a glance.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
+                        Spacer(minLength: 0)
+                        // A quiet ✕ so the greeting never keeps the top of the Dashboard for good.
+                        Button {
+                            withAnimation { welcomeDismissed = true }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Dismiss welcome")
+                        .accessibilityIdentifier("dashboard.welcomeDismiss")
                     }
                     .padding(.vertical, 4)
                     if !moveLineDismissed {
@@ -267,6 +277,9 @@ struct DashboardView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // Room at the bottom so the floating "+" never covers the last row.
+        .contentMargins(.bottom, 84, for: .scrollContent)
+        .overlay(alignment: .bottomTrailing) { addButton }
         .navigationTitle("Dashboard")
         .accountDestinations()
         .moveDestinations()
@@ -331,51 +344,43 @@ struct DashboardView: View {
         }
     }
 
-    /// The quick-add row (card id `scanReceipt`, pinned): Add Transaction, and a camera button next
-    /// to it for the receipt flow (Capture → Confirm → Done). One compact row (F1: the old Scan Receipt
-    /// card took too much space).
-    private var quickAddCard: some View {
-        let add = Button {
+    /// The floating "+" button: the prominent, always-reachable way to add a transaction by hand
+    /// (F1 — the old full-width button sat mid-list and scrolled away). Fixed bottom-trailing, over
+    /// the content. Keeps the `dashboard.addTransaction` identifier.
+    private var addButton: some View {
+        Button {
             isPresentingEntry = true
         } label: {
-            Label("Add Transaction", systemImage: "plus")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 32)
+            Image(systemName: "plus")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 60, height: 60)
+                .background(Theme.accent(accentChoice), in: Circle())
+                .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
         }
-        .prominentButton()
+        .accessibilityLabel("Add Transaction")
+        .accessibilityHint("Add a transaction by hand")
         .accessibilityIdentifier("dashboard.addTransaction")
-        // At accessibility sizes the two stack (side by side "Add Transaction" broke into syllables)
-        // and the camera button says what it does.
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let scan = Button {
-            isScanningReceipt = true
-        } label: {
-            Group {
-                if isLarge {
-                    HStack(spacing: 8) {
-                        Image(systemName: "camera.fill")
-                        Text("Scan Receipt").fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity)
-                } else {
-                    Image(systemName: "camera.fill")
-                }
+        .padding(.trailing, 20)
+        .padding(.bottom, 20)
+    }
+
+    /// The quick-add card (card id `scanReceipt`, pinned): Scan Receipt (Capture → Confirm → Done).
+    /// Adding by hand is the floating "+" button and the Add tab — not a second button here.
+    private var quickAddCard: some View {
+        Section {
+            Button {
+                isScanningReceipt = true
+            } label: {
+                Label("Scan Receipt", systemImage: "camera.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .font(.headline)
-            .frame(minWidth: 32, minHeight: 32)
-        }
-        .buttonStyle(.bordered)
-        .accessibilityLabel("Scan Receipt")
-        .accessibilityHint("Photograph a receipt to add a transaction")
-        .accessibilityIdentifier("dashboard.scanReceipt")
-        return Section {
-            if isLarge {
-                VStack(spacing: 10) { add; scan }
-                    .padding(.vertical, 2)
-            } else {
-                HStack(spacing: 12) { add; scan }
-                    .padding(.vertical, 2)
-            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Scan Receipt")
+            .accessibilityHint("Photograph a receipt to add a transaction")
+            .accessibilityIdentifier("dashboard.scanReceipt")
+            .padding(.vertical, 2)
         }
     }
 
