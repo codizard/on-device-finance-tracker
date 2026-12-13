@@ -322,3 +322,114 @@ public enum Reports {
         }
     }
 }
+
+// MARK: - CHART2: account-balances split into two charts
+
+/// CHART2 item 1: the Account balances report draws two charts so a $492K home and a −$308K
+/// mortgage never flatten checking and cash to a line at $0. Each chart gets its own y-scale.
+/// The split is by `AccountType`, in FinanceCore so it is tested once and shared.
+public enum AccountChartGroup: String, CaseIterable, Sendable, Identifiable {
+    /// Everyday money: checking, savings, cash, credit cards and anything uncategorised.
+    case cashAndCards
+    /// Investment, brokerage and retirement accounts.
+    case investments
+    /// The biggest balances: property and loans (a home and its mortgage). Apart from investments:
+    /// on one scale a $500K home flattens a $40K brokerage line.
+    case propertyAndLoans
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .cashAndCards: return "Cash & cards"
+        case .investments: return "Investments"
+        case .propertyAndLoans: return "Property & loans"
+        }
+    }
+
+    public static func group(for type: AccountType) -> AccountChartGroup {
+        switch type {
+        case .checking, .savings, .cash, .creditCard, .other: return .cashAndCards
+        case .investment: return .investments
+        case .loan, .property: return .propertyAndLoans
+        }
+    }
+}
+
+/// One of the two account-balance charts: the group it draws and the series in it. `colorIndex`
+/// gives every account a stable Theme.series slot (its position in the full account order), so an
+/// account keeps the same colour whichever chart it lands in.
+public struct AccountChartSection: Sendable, Identifiable {
+    public var group: AccountChartGroup
+    public var series: [AccountBalanceSeries]
+    public var colorIndex: [UUID: Int]
+    public var id: String { group.rawValue }
+
+    public init(group: AccountChartGroup, series: [AccountBalanceSeries], colorIndex: [UUID: Int]) {
+        self.group = group
+        self.series = series
+        self.colorIndex = colorIndex
+    }
+}
+
+extension Reports {
+    /// Split the account-balance series into the chart groups, each in input order, dropping a
+    /// group that has no accounts. Order: Cash & cards, Investments, Property & loans.
+    public static func accountChartSections(_ series: [AccountBalanceSeries],
+                                            accounts: [Account]) -> [AccountChartSection] {
+        let typeById = Dictionary(accounts.map { ($0.id, $0.type) }, uniquingKeysWith: { a, _ in a })
+        var colorIndex: [UUID: Int] = [:]
+        for (i, s) in series.enumerated() { colorIndex[s.accountId] = i }
+        var grouped: [AccountChartGroup: [AccountBalanceSeries]] = [:]
+        for s in series {
+            let g = AccountChartGroup.group(for: typeById[s.accountId] ?? .other)
+            grouped[g, default: []].append(s)
+        }
+        return AccountChartGroup.allCases.compactMap { g in
+            guard let ss = grouped[g], !ss.isEmpty else { return nil }
+            return AccountChartSection(group: g, series: ss, colorIndex: colorIndex)
+        }
+    }
+}
+
+// MARK: - CHART2: a dominant spending category
+
+extension Reports {
+    /// CHART2 items 5+6: the single category that dominates a period's spending — the largest row
+    /// when its share is at least `threshold` (default one half). Used to offer "Leave out <name>"
+    /// so one huge slice (Housing ~72%) stops squashing the rest. `rows` is the ranked
+    /// `spendingByCategory` output (rolled up or not — the grouping the user is looking at). nil when
+    /// nothing dominates or there is no spending.
+    public static func dominantCategory(_ rows: [CategorySpend], threshold: Decimal = 0.5) -> CategorySpend? {
+        guard let top = rows.max(by: { $0.amount < $1.amount }), top.amount > 0 else { return nil }
+        return top.fraction >= threshold ? top : nil
+    }
+
+    /// The category rows without the one whose `id` matches, fractions recomputed over the remaining
+    /// total so the donut re-fills and the shares still read as a percentage of what is shown.
+    public static func rows(_ rows: [CategorySpend], excludingId id: String) -> [CategorySpend] {
+        let kept = rows.filter { $0.id != id }
+        let total = kept.reduce(Decimal(0)) { $0 + $1.amount }
+        return kept.map { row in
+            var r = row
+            r.fraction = total > 0 ? row.amount / total : 0
+            return r
+        }
+    }
+
+    /// Expense transactions with the ones in the rolled-up category `id` dropped (a parent id drops
+    /// its children too, matching the roll-up in `spendingByCategory`); income and transfers are kept
+    /// untouched. `id == nil` drops the uncategorised expenses. Feed the result back to the report
+    /// functions to redraw the trend/lists without that category.
+    public static func transactions(_ transactions: [Transaction], excludingRolledUpCategory id: UUID?,
+                                     categories: [Category]) -> [Transaction] {
+        let byId = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return transactions.filter { t in
+            guard t.type == .expense else { return true }
+            var key = t.categoryId
+            if let cid = key, byId[cid] == nil { key = nil }
+            if let cid = key, let pid = byId[cid]?.parentId, byId[pid] != nil { key = pid }
+            return key != id
+        }
+    }
+}
