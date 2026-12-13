@@ -388,6 +388,7 @@ struct BudgetEditorView: View {
     let currencyCode: String
 
     @State private var limit: Decimal?
+    @State private var isConfirmingRemove = false
 
     init(category: CategoryRecord, budget: BudgetRecord?, currencyCode: String) {
         self.category = category
@@ -423,7 +424,7 @@ struct BudgetEditorView: View {
                 }
                 if budget != nil {
                     Section {
-                        Button("Remove Budget", role: .destructive) { remove() }
+                        Button("Remove Budget", role: .destructive) { isConfirmingRemove = true }
                     }
                 }
             }
@@ -440,6 +441,11 @@ struct BudgetEditorView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .confirmationDialog("Remove this budget?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
+            Button("Remove Budget", role: .destructive) { remove() }
+        } message: {
+            Text("The monthly limit for \(category.name) is removed. Your transactions are not changed.")
+        }
     }
 
     private func save() {
