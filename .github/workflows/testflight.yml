@@ -39,7 +39,9 @@ concurrency:
 
 jobs:
   upload:
-    runs-on: macos-26
+    # Xcode 27 (iOS 27 SDK) image. macos-26 tops out at Xcode 26.6, which App Store Connect flags
+    # (ITMS-90725): uploads must use the iOS 27 SDK from April 2027.
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       BUILD_NUMBER: ${{ github.run_number }}
