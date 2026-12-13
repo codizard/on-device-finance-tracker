@@ -277,8 +277,8 @@ struct DashboardView: View {
             }
         }
         .listStyle(.insetGrouped)
-        // Room at the bottom so the floating "+" never covers the last row.
-        .contentMargins(.bottom, 84, for: .scrollContent)
+        // Room at the bottom so the last row rests clear of the floating "+" (56pt + 20pt padding).
+        .contentMargins(.bottom, 76, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) { addButton }
         .navigationTitle("Dashboard")
         .accountDestinations()
@@ -352,9 +352,9 @@ struct DashboardView: View {
             isPresentingEntry = true
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 26, weight: .semibold))
+                .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 60, height: 60)
+                .frame(width: 56, height: 56)
                 .background(Theme.accent(accentChoice), in: Circle())
                 .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
         }
@@ -369,19 +369,39 @@ struct DashboardView: View {
     /// Adding by hand is the floating "+" button and the Add tab — not a second button here.
     private var quickAddCard: some View {
         Section {
-            Button {
-                isScanningReceipt = true
-            } label: {
-                Label("Scan Receipt", systemImage: "camera.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 32)
+            // Dark mode: the bordered fill (accent at a low opacity) is faint on black, so the
+            // button is the filled accent style there.
+            if colorScheme == .dark {
+                scanReceiptButton.prominentButton(accentChoice)
+            } else {
+                scanReceiptButton.buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("Scan Receipt")
-            .accessibilityHint("Photograph a receipt to add a transaction")
-            .accessibilityIdentifier("dashboard.scanReceipt")
-            .padding(.vertical, 2)
         }
+    }
+
+    private var scanReceiptButton: some View {
+        Button {
+            isScanningReceipt = true
+        } label: {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    // The camera icon left too little width: the title broke mid-word
+                    // ("Sca n Recei…"). Title only, wrapping between words.
+                    Text("Scan Receipt")
+                } else {
+                    Label("Scan Receipt", systemImage: "camera.fill")
+                }
+            }
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .accessibilityLabel("Scan Receipt")
+        .accessibilityHint("Photograph a receipt to add a transaction")
+        .accessibilityIdentifier("dashboard.scanReceipt")
+        .padding(.vertical, 2)
     }
 
     /// "N transactions to review" → the review queue.
@@ -418,31 +438,45 @@ struct DashboardView: View {
         let isDown = comparison.delta < 0
         let trendColor: Color = isUp ? Theme.negative : (isDown ? Theme.positive : .secondary)
         let arrow = isUp ? "arrow.up.right" : (isDown ? "arrow.down.right" : "equal")
+        let isAX = dynamicTypeSize.isAccessibilitySize
+
+        // Each amount and percent stays on one line (shrinking if needed) so a number never breaks
+        // mid-digit ("$3,12 / 4.85"). At accessibility sizes the two columns stack full-width.
+        let current = VStack(alignment: .leading, spacing: 4) {
+            Text("This month so far")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(Money.format(comparison.currentExpense, currencyCode: ctx.currencyCode))
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        let change = VStack(alignment: isAX ? .leading : .trailing, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(systemName: arrow)
+                    .accessibilityHidden(true)
+                Text(Self.changeText(comparison))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .font(.headline)
+            .foregroundStyle(trendColor)
+            Text("vs \(Money.format(comparison.previousExpense, currencyCode: ctx.currencyCode)) last month")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
 
         return Section {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("This month so far")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(Money.format(comparison.currentExpense, currencyCode: ctx.currencyCode))
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    HStack(spacing: 4) {
-                        Image(systemName: arrow)
-                            .accessibilityHidden(true)
-                        Text(Self.changeText(comparison))
-                            .monospacedDigit()
-                    }
-                    .font(.headline)
-                    .foregroundStyle(trendColor)
-                    Text("vs \(Money.format(comparison.previousExpense, currencyCode: ctx.currencyCode)) last month")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+            Group {
+                if isAX {
+                    VStack(alignment: .leading, spacing: 10) { current; change }
+                } else {
+                    HStack(alignment: .firstTextBaseline) { current; Spacer(); change }
                 }
             }
             .padding(.vertical, 4)
@@ -450,7 +484,7 @@ struct DashboardView: View {
             .accessibilityLabel(Self.comparisonSpeech(comparison, currencyCode: ctx.currencyCode))
 
             ForEach(comparison.movers) { mover in
-                HStack(spacing: 10) {
+                let name = HStack(spacing: 10) {
                     if let category = mover.category {
                         CategoryIcon(category: category, size: 28)
                     } else {
@@ -458,15 +492,25 @@ struct DashboardView: View {
                     }
                     Text(mover.category?.name ?? "Uncategorized")
                         .lineLimit(2)
-                    Spacer()
-                    HStack(spacing: 4) {
-                        Image(systemName: mover.delta > 0 ? "arrow.up" : "arrow.down")
-                            .font(.caption)
-                            .accessibilityHidden(true)
-                        Text(Money.format(abs(mover.delta), currencyCode: ctx.currencyCode))
-                            .monospacedDigit()
+                }
+                // One line, shrinking if needed: the amount never breaks mid-number ("$2 / 02.86").
+                let amount = HStack(spacing: 4) {
+                    Image(systemName: mover.delta > 0 ? "arrow.up" : "arrow.down")
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                    Text(Money.format(abs(mover.delta), currencyCode: ctx.currencyCode))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                .foregroundStyle(mover.delta > 0 ? Theme.negative : Theme.positive)
+                Group {
+                    if isAX {
+                        // Name over amount: side by side left neither enough width.
+                        VStack(alignment: .leading, spacing: 4) { name; amount }
+                    } else {
+                        HStack(spacing: 10) { name; Spacer(); amount }
                     }
-                    .foregroundStyle(mover.delta > 0 ? Theme.negative : Theme.positive)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(
