@@ -11,6 +11,8 @@ struct CategoryListView: View {
 
     @State private var editor: EditorTarget?
     @State private var showArchived = false
+    /// A parent with active children, waiting for the "also archives its subcategories" confirmation.
+    @State private var pendingArchive: CategoryRecord?
 
     enum EditorTarget: Identifiable {
         case new(parentId: UUID?)
@@ -122,6 +124,21 @@ struct CategoryListView: View {
                 CategoryEditorView(category: category, initialParentId: category.parentId)
             }
         }
+        .confirmationDialog(
+            "Archive this category?",
+            isPresented: Binding(get: { pendingArchive != nil },
+                                 set: { if !$0 { pendingArchive = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingArchive
+        ) { category in
+            Button("Archive", role: .destructive) {
+                archive(category)
+                pendingArchive = nil
+            }
+        } message: { category in
+            let count = activeChildren(of: category).count
+            Text("Also archives \(count) subcategor\(count == 1 ? "y" : "ies").")
+        }
     }
 
     @ViewBuilder
@@ -141,7 +158,7 @@ struct CategoryListView: View {
         .buttonStyle(.plain)
         .swipeActions(edge: .trailing) {
             Button {
-                archive(category)
+                requestArchive(category)
             } label: {
                 Label("Archive", systemImage: "archivebox")
             }
@@ -161,7 +178,7 @@ struct CategoryListView: View {
                 Label("Edit", systemImage: "pencil")
             }
             Button {
-                archive(category)
+                requestArchive(category)
             } label: {
                 Label("Archive", systemImage: "archivebox")
             }
@@ -170,6 +187,16 @@ struct CategoryListView: View {
     }
 
     // MARK: Actions
+
+    /// Archive a category. Archiving a parent that still has active children asks first, because it
+    /// takes those children with it; a leaf (or an empty parent) archives straight away.
+    private func requestArchive(_ category: CategoryRecord) {
+        if isTopLevel(category), !activeChildren(of: category).isEmpty {
+            pendingArchive = category
+        } else {
+            archive(category)
+        }
+    }
 
     /// Archiving a parent also archives its children (a child cannot be visible without its parent).
     private func archive(_ category: CategoryRecord) {
@@ -182,12 +209,19 @@ struct CategoryListView: View {
         try? modelContext.save()
     }
 
-    /// Restoring a child also restores its parent; restoring a parent does not restore children.
+    /// Restoring a child also restores its parent. Restoring a parent also restores its children:
+    /// without a stored "archived with the parent" flag (no @Model change) we can't tell a child that
+    /// was archived with the parent from one the user archived on its own earlier, so we bring back
+    /// every archived child under it.
     private func restore(_ category: CategoryRecord) {
         category.isArchived = false
         if let parentId = category.parentId,
            let parent = categories.first(where: { $0.id == parentId }) {
             parent.isArchived = false
+        } else if isTopLevel(category) {
+            for child in categories where child.parentId == category.id {
+                child.isArchived = false
+            }
         }
         try? modelContext.save()
     }
