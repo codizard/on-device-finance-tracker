@@ -28,7 +28,6 @@ struct DesktopView: View {
             }
         }
         .navigationTitle("Open on Desktop")
-        .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.screenClosed() }
     }
 
