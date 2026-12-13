@@ -21,6 +21,7 @@ final class HouseholdTests: FinanceUITestCase {
         tab("More").tap()
         wait(app.buttons["Settings"]).tap()
         let partnerName = wait(app.textFields["settings.partnerName"])
+        scrollListTo(partnerName)
         partnerName.tap()
         partnerName.typeText("Sam")
         app.navigationBars.buttons["More"].tap()

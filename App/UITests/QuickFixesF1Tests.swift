@@ -251,6 +251,12 @@ final class QuickFixesF1Tests: FinanceUITestCase {
         let dashboardTotal = id("dashboard.accountsTotal")
         scrollTo(dashboardTotal)
         XCTAssertTrue(wait(dashboardTotal).exists)
+        // The floating Add button's pixels would be sampled if the row stops under it.
+        let fab = id("dashboard.addTransaction")
+        for _ in 0..<3 where fab.exists && fab.frame.intersects(dashboardTotal.frame) {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.8)
+        }
         XCTAssertLessThan(textPixelsTopRight(of: dashboardTotal), 20, "Dashboard Total: the amount is on its own line")
         snap("14-dashboard-total-ax-xl")
 

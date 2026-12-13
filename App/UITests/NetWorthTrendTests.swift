@@ -131,6 +131,7 @@ final class NetWorthTrendTests: FinanceUITestCase {
 
         openSettings()
         let partner = wait(app.textFields["settings.partnerName"])
+        scrollListTo(partner)
         partner.tap()
         partner.typeText("Sam")
         app.navigationBars.buttons["More"].tap()
@@ -189,30 +190,31 @@ final class NetWorthTrendTests: FinanceUITestCase {
         snap("07-detail-checking-balance-over-time")
     }
 
-    // MARK: ACC-8a
+    // MARK: ACC-8a / CHART2 item 7
 
-    /// Reports → Net worth: the one-time caption on the first open, not on the next; the archived
-    /// accounts footer line always.
-    func testNetWorthCaptionShowsOnlyOnce() {
+    /// Reports → Net worth: one short line is always visible; the dense explanation (how each
+    /// account counts, the archived-accounts rule) is behind the info button, not on the screen.
+    func testNetWorthExplanationBehindInfoButton() {
         launch(sampleData: true)
         tab("More").tap()
         wait(app.buttons["Reports"]).tap()
         wait(app.navigationBars["Reports"])
         wait(app.buttons["Net Worth"]).tap()
-        let notice = app.staticTexts["reports.netWorthNotice"]
-        XCTAssertTrue(wait(notice).label.hasPrefix("Past months now count each account only from its start"), notice.label)
-        let footer = element(containing: "Archived accounts count until their last transaction, value or balance update.")
-        scrollTo(footer)
-        XCTAssertTrue(footer.exists, "the archived accounts line")
-        snap("08-reports-net-worth-first-open")
 
-        app.navigationBars["Reports"].buttons.firstMatch.tap()
-        wait(app.buttons["Reports"]).tap()
-        wait(app.navigationBars["Reports"])
-        wait(app.buttons["Net Worth"]).tap()
-        wait(element(containing: "Net worth, "))
-        XCTAssertFalse(notice.exists, "seen once: not shown again")
-        snap("09-reports-net-worth-next-open")
+        let summary = app.staticTexts["reports.netWorthSummary"]
+        XCTAssertEqual(wait(summary).label, "Assets minus debts at the end of each month.")
+        XCTAssertFalse(element(containing: "Each account counts from the month it started").exists,
+                       "the dense explanation is not on the main screen")
+        snap("08-reports-net-worth-short-line")
+
+        wait(app.buttons["reports.netWorthInfo"]).tap()
+        XCTAssertTrue(wait(element(containing: "Each account counts from the month it started")).exists,
+                      "the full explanation opens from the info button")
+        XCTAssertTrue(element(containing: "Archived accounts count until their last transaction").exists,
+                      "the archived-accounts rule moved into the About sheet")
+        snap("09-reports-net-worth-about")
+        app.buttons["Done"].tap()
+        waitGone(element(containing: "Archived accounts count until their last transaction"))
     }
 
     // MARK: Screenshots: Accessibility XL and Dark
