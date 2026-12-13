@@ -323,11 +323,9 @@ struct RecurringListView: View {
         let hint = RecurringSuggestions.confidenceLabel(suggestion.confidence)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                if let category = category(suggestion.categoryId) {
-                    CategoryIcon(category: category)
-                } else {
-                    CategoryIcon(symbolName: "sparkles", colorHex: "#8E8E93")
-                }
+                // One consistent marker for every suggestion, so the list reads as "suggested"
+                // rather than mixing each guessed category's own colour and glyph.
+                CategoryIcon(symbolName: "sparkles", colorHex: "#8E8E93")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(suggestion.merchant)
                     Text("\(suggestion.frequency.uiLabel) · next \(next)")
@@ -353,9 +351,11 @@ struct RecurringListView: View {
                 Button {
                     accept(suggestion, mode: .remind)
                 } label: {
-                    Label("Add as reminder", systemImage: "bell")
+                    Label("Remind me", systemImage: "bell")
+                        .lineLimit(1)
                 }
                 .prominentButton()
+                .accessibilityLabel("Add as reminder")
                 Button {
                     accept(suggestion, mode: .autoCreate)
                 } label: {
