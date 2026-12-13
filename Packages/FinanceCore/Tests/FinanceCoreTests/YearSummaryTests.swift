@@ -48,6 +48,42 @@ final class YearSummaryTests: XCTestCase {
         XCTAssertEqual(current.spending, TestSupport.dec("195.5"))
     }
 
+    private func point(_ month: Int, income: String, expense: String) -> IncomeExpensePoint {
+        IncomeExpensePoint(month: TestSupport.date(2026, month, 1), income: TestSupport.dec(income),
+                           expense: TestSupport.dec(expense))
+    }
+
+    func testTrimmingLeadingEmptyDropsMonthsBeforeFirstActivity() {
+        // Jan–May empty, data starts in June; the all-zero months before June go, June on stays.
+        let months = (1...12).map { point($0, income: $0 == 6 ? "100" : "0", expense: $0 >= 6 ? "40" : "0") }
+        let kept = YearSummary.trimmingLeadingEmpty(months)
+        XCTAssertEqual(kept.map { cal.component(.month, from: $0.month) }, Array(6...12),
+                       "months before the first with any income or spending are hidden")
+    }
+
+    func testTrimmingLeadingEmptyKeepsAZeroMonthAfterDataStarts() {
+        // Spending starts in Feb, March is a real $0 gap, April has income again: March must stay.
+        let months = [point(1, income: "0", expense: "0"), point(2, income: "0", expense: "50"),
+                      point(3, income: "0", expense: "0"), point(4, income: "200", expense: "0")]
+        let kept = YearSummary.trimmingLeadingEmpty(months)
+        XCTAssertEqual(kept.map { cal.component(.month, from: $0.month) }, [2, 3, 4],
+                       "a $0 month that sits after data starts is never hidden")
+    }
+
+    func testTrimmingLeadingEmptyIsEmptyWhenNothingHappened() {
+        XCTAssertTrue(YearSummary.trimmingLeadingEmpty((1...12).map { point($0, income: "0", expense: "0") }).isEmpty)
+        XCTAssertTrue(YearSummary.trimmingLeadingEmpty([]).isEmpty)
+    }
+
+    func testActiveMonthsMatchesTheSummary() {
+        // rows have activity in Jan and Mar of 2026; Feb (a $0 gap after Jan) stays, nothing before Jan.
+        let summary = YearSummary.make(year: 2026, transactions: rows, categories: categories,
+                                       now: TestSupport.date(2027, 1, 5), calendar: cal)
+        XCTAssertEqual(summary.activeMonths, YearSummary.trimmingLeadingEmpty(summary.months))
+        XCTAssertEqual(summary.activeMonths.map { cal.component(.month, from: $0.month) }, Array(1...12),
+                       "data starts in January, so no leading months are dropped")
+    }
+
     func testYearsAndTags() {
         XCTAssertEqual(YearSummary.years(transactions: rows, now: TestSupport.date(2026, 6, 1), calendar: cal), [2026, 2025],
                        "2027 is after this year: no year for it")
