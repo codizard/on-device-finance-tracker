@@ -276,7 +276,8 @@ struct TransactionEntryView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
-                        .disabled(parsedAmount == nil)
+                        // No account to file against: Save can't succeed, so don't offer it.
+                        .disabled(parsedAmount == nil || accountOptions.isEmpty)
                         .accessibilityIdentifier("entry.save")
                 }
             }
@@ -531,8 +532,9 @@ struct TransactionEntryView: View {
     @ViewBuilder
     private var accountRows: some View {
         if accountOptions.isEmpty {
-            Text("Add an account first (More → Accounts).")
+            Text("You need an account before you can save. Add one in More → Accounts.")
                 .foregroundStyle(.secondary)
+                .accessibilityIdentifier("entry.noAccountHint")
         } else {
             Picker(type == .transfer ? "From" : "Account", selection: userBinding($accountId, .account)) {
                 if accountId == nil {
