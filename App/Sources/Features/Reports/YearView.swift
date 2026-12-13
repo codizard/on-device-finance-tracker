@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Charts
 import FinanceCore
 
 /// YEAR1 "Year at a glance": a calendar year's income, spending and saved per month and its
@@ -17,9 +18,12 @@ struct YearView: View {
     @Query private var rules: [RecurringRuleRecord]
     @Query private var settingsRows: [AppSettingsRecord]
     @AppStorage(Household.filterKey) private var personFilter: PersonFilter = .everyone
+    @Environment(\.accentChoice) private var accentChoice
 
     @State private var year: Int?
     @State private var tag: String?
+    /// YEAR1 chart: the month a tap on a bar highlights in the By month list (nil = none).
+    @State private var selectedMonth: Date?
     @State private var exportDocument: CSVFileDocument?
     @State private var exportFilename = ""
     @State private var isExporting = false
@@ -41,6 +45,11 @@ struct YearView: View {
                                        calendar: calendar)
         let tags = YearSummary.tags(transactions: txns, year: chosen, calendar: calendar)
         let chosenTag = tag.flatMap { t in tags.first { $0.lowercased() == t.lowercased() } } ?? tags.first
+        // Hide the all-zero months before the year's first activity, in the chart and the list alike.
+        let months = summary.activeMonths
+        // The current month (when the chosen year is this year) is drawn faded, like Reports.
+        let currentMonthStart = chosen == calendar.component(.year, from: now)
+            ? calendar.dateInterval(of: .month, for: now)?.start : nil
 
         List {
             Section {
@@ -51,10 +60,18 @@ struct YearView: View {
                 .accessibilityIdentifier("year.picker")
             }
 
+            if !months.isEmpty {
+                Section {
+                    YearBarChart(months: months, currentMonthStart: currentMonthStart,
+                                 currencyCode: currencyCode, money: money, selectedMonth: $selectedMonth)
+                }
+            }
+
             Section {
-                ForEach(summary.months.reversed()) { point in
+                ForEach(months.reversed()) { point in
                     monthRow(point.month.formatted(.dateTime.month(.wide)), income: point.income,
                              spending: point.expense, id: "year.month")
+                        .listRowBackground(monthRowBackground(point.month))
                 }
                 monthRow("Total", income: summary.income, spending: summary.spending, id: "year.total")
                     .font(.body.weight(.semibold))
@@ -142,6 +159,17 @@ struct YearView: View {
         isExporting = true
     }
 
+    /// The grouped-list row background: the accent tint for the month a chart tap picked, else the
+    /// list's own card colour (so an unpicked row looks exactly as before).
+    @ViewBuilder
+    private func monthRowBackground(_ month: Date) -> some View {
+        if month == selectedMonth {
+            Theme.accent(accentChoice).opacity(0.12)
+        } else {
+            Theme.chartPointFill
+        }
+    }
+
     private func monthRow(_ title: String, income: Decimal, spending: Decimal, id: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
@@ -169,6 +197,91 @@ struct YearView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
+    }
+}
+
+/// YEAR1 bar chart: income (Theme.positive) against spending (Theme.negative) for each month of
+/// the chosen year, side by side, compact with a short-money y-axis. The current month — when the
+/// chosen year is this year — is faded with a "so far" note, matching Reports' Cash Flow. A tap on
+/// a bar highlights that month's row in the list below (CHART1's tap-to-pick, shared modifier).
+/// Decorative for VoiceOver: the By month rows carry every number; the chart reads as one summary.
+private struct YearBarChart: View {
+    let months: [IncomeExpensePoint]
+    let currentMonthStart: Date?
+    var currencyCode: String
+    let money: (Decimal) -> String
+    @Binding var selectedMonth: Date?
+
+    static let incomeLabel = "Income"
+    static let spendingLabel = "Spending"
+
+    private var currentInRange: Bool {
+        guard let currentMonthStart else { return false }
+        return months.contains { $0.month == currentMonthStart }
+    }
+
+    private var summary: String {
+        var text = "Income and spending by month, \(months.count) \(months.count == 1 ? "month" : "months")"
+        if let last = months.last {
+            text += ". \(last.month.formatted(.dateTime.month(.wide).year())): income \(money(last.income)), spending \(money(last.expense))"
+        }
+        return text + "."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Chart {
+                ForEach(months) { point in
+                    BarMark(
+                        x: .value("Month", point.month, unit: .month),
+                        y: .value("Amount", ChartValue.of(point.income))
+                    )
+                    .foregroundStyle(by: .value("Series", Self.incomeLabel))
+                    .position(by: .value("Series", Self.incomeLabel))
+                    .cornerRadius(2)
+                    .opacity(opacity(point.month))
+
+                    BarMark(
+                        x: .value("Month", point.month, unit: .month),
+                        y: .value("Amount", ChartValue.of(point.expense))
+                    )
+                    .foregroundStyle(by: .value("Series", Self.spendingLabel))
+                    .position(by: .value("Series", Self.spendingLabel))
+                    .cornerRadius(2)
+                    .opacity(opacity(point.month))
+                }
+                if let selectedMonth {
+                    SelectedMonthRule(month: selectedMonth)
+                }
+            }
+            .chartForegroundStyleScale([
+                Self.incomeLabel: Theme.positive,
+                Self.spendingLabel: Theme.negative,
+            ])
+            .chartLegend(position: .bottom, alignment: .leading)
+            .monthSelection(months: months.map(\.month), selectedMonth: $selectedMonth)
+            .monthXAxis(monthCount: months.count)
+            .compactYAxis(currencyCode: currencyCode)
+            // Axis labels stop growing past xLarge: at accessibility sizes the month labels collide.
+            // The By month rows below carry the numbers; the chart's summary carries the shape.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .frame(height: 200)
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary)
+            .accessibilityIdentifier("year.chart")
+
+            if currentInRange {
+                Text("This month so far.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func opacity(_ month: Date) -> Double {
+        month == currentMonthStart ? 0.45 : 1
     }
 }
 

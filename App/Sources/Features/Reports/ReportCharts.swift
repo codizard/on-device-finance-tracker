@@ -126,6 +126,19 @@ enum ChartHighlight {
         selected == nil || selected == month ? 1 : 0.35
     }
 
+    /// CHART2 item 3: the current, still-running month is drawn "so far" — its bars at reduced
+    /// opacity on top of the usual selection fade.
+    static func opacity(_ month: Date, selected: Date?, currentMonth: Date?) -> Double {
+        let base = opacity(month, selected: selected)
+        return month == currentMonth ? base * soFarOpacity : base
+    }
+
+    /// The opacity of the current month's "so far" bars.
+    static let soFarOpacity: Double = 0.45
+
+    /// The dashed style of a line's last segment when it ends in the current, partial month.
+    static let soFarDash = StrokeStyle(lineWidth: 2, dash: [5, 4])
+
     static let hint = "Tap the chart to see a month."
 }
 
@@ -170,6 +183,9 @@ struct CategoryDonutChart: View {
     @Environment(\.colorScheme) private var colorScheme
     let rows: [CategorySpend]
     let totalText: String
+    /// The centre label when no slice is picked. CHART2 items 5+6: "Total spent, without Housing"
+    /// when the dominant category is left out.
+    var totalTitle: String = "Total spent"
     var currencyCode: String = Money.defaultCurrencyCode
     /// CHART1: the touched slice (`CategorySpend.id`), nil = none. Kept after the finger lifts.
     @Binding var selectedId: String?
@@ -218,10 +234,11 @@ struct CategoryDonutChart: View {
             .accessibilityIdentifier("reports.categoryChart")
 
             VStack(spacing: 2) {
-                Text(selected?.name ?? "Total spent")
+                Text(selected?.name ?? totalTitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                 Text(selected.map { Money.format($0.amount, currencyCode: currencyCode) } ?? totalText)
                     .font(.title3.weight(.semibold))
                     .monospacedDigit()
@@ -250,6 +267,9 @@ struct CategoryTrendChart: View {
     @Environment(\.colorScheme) private var colorScheme
     let trend: CategoryTrend
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART2 item 3: the current, partial month (drawn "so far"), nil when the range ends in a
+    /// finished month.
+    var currentMonth: Date? = nil
     @Binding var selectedMonth: Date?
 
     private var summary: String {
@@ -269,7 +289,7 @@ struct CategoryTrendChart: View {
                     y: .value("Spending", ChartValue.of(item.amount))
                 )
                 .foregroundStyle(by: .value("Category", labels[item.seriesId] ?? ""))
-                .opacity(ChartHighlight.opacity(item.start, selected: selectedMonth))
+                .opacity(ChartHighlight.opacity(item.start, selected: selectedMonth, currentMonth: currentMonth))
                 .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(item.start), labels[item.seriesId] ?? ""))
                 .accessibilityValue(ChartSpeech.money(item.amount, currencyCode))
             }
@@ -298,12 +318,18 @@ struct IncomeExpenseChart: View {
     let points: [IncomeExpensePoint]
 
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART2 item 3: the current, partial month (faded bars, dashed last net segment), nil when the
+    /// range ends in a finished month.
+    var currentMonth: Date? = nil
     /// CHART1: the touched month (start of month), nil = none.
     @Binding var selectedMonth: Date?
 
     static let incomeLabel = "Income"
     static let expenseLabel = "Expense"
     static let netLabel = "Net"
+
+    /// Draw the net line's last segment dashed when the range ends in the current, partial month.
+    private var dashLast: Bool { currentMonth != nil && points.last?.month == currentMonth && points.count >= 2 }
 
     private var summary: String {
         var text = "Income versus expense chart, \(points.count) months"
@@ -323,7 +349,7 @@ struct IncomeExpenseChart: View {
                 .foregroundStyle(by: .value("Series", Self.incomeLabel))
                 .position(by: .value("Series", Self.incomeLabel))
                 .cornerRadius(3)
-                .opacity(ChartHighlight.opacity(point.month, selected: selectedMonth))
+                .opacity(ChartHighlight.opacity(point.month, selected: selectedMonth, currentMonth: currentMonth))
                 .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(point.month), Self.incomeLabel))
                 .accessibilityValue(ChartSpeech.money(point.income, currencyCode))
 
@@ -334,20 +360,37 @@ struct IncomeExpenseChart: View {
                 .foregroundStyle(by: .value("Series", Self.expenseLabel))
                 .position(by: .value("Series", Self.expenseLabel))
                 .cornerRadius(3)
-                .opacity(ChartHighlight.opacity(point.month, selected: selectedMonth))
+                .opacity(ChartHighlight.opacity(point.month, selected: selectedMonth, currentMonth: currentMonth))
                 .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(point.month), Self.expenseLabel))
                 .accessibilityValue(ChartSpeech.money(point.expense, currencyCode))
             }
-            ForEach(points) { point in
+            // The net line: solid up to the last finished month; its last segment dashed when it
+            // ends in the current, partial month (CHART2 item 3).
+            ForEach(dashLast ? Array(points.dropLast()) : points) { point in
                 LineMark(
                     x: .value("Month", point.month, unit: .month),
-                    y: .value("Amount", ChartValue.of(point.net))
+                    y: .value("Amount", ChartValue.of(point.net)),
+                    series: .value("Series", Self.netLabel)
                 )
                 .foregroundStyle(by: .value("Series", Self.netLabel))
                 .symbol(.circle)
                 .interpolationMethod(.monotone)
                 .accessibilityLabel(ChartSpeech.join(ChartSpeech.month(point.month), Self.netLabel))
                 .accessibilityValue(ChartSpeech.money(point.net, currencyCode))
+            }
+            if dashLast {
+                ForEach(Array(points.suffix(2))) { point in
+                    LineMark(
+                        x: .value("Month", point.month, unit: .month),
+                        y: .value("Amount", ChartValue.of(point.net)),
+                        series: .value("Series", "NetSoFar")
+                    )
+                    .foregroundStyle(Theme.info)
+                    .lineStyle(ChartHighlight.soFarDash)
+                    .symbol(.circle)
+                    .interpolationMethod(.monotone)
+                    .accessibilityHidden(true)
+                }
             }
             if let selectedMonth {
                 SelectedMonthRule(month: selectedMonth)
@@ -373,19 +416,38 @@ struct IncomeExpenseChart: View {
 
 struct AccountBalancesChart: View {
     let series: [AccountBalanceSeries]
+    /// CHART2 item 1: each account's stable Theme.series slot (its position in the full account
+    /// order), so an account keeps its colour whichever of the two charts it is drawn in.
+    var colorIndex: [UUID: Int] = [:]
+    /// The chart's accessibility id (the Cash & cards chart keeps `reports.balancesChart`; the
+    /// Investments chart gets its own).
+    var identifier: String = "reports.balancesChart"
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART2 item 3: the current, partial month (each line's last segment dashed), nil otherwise.
+    var currentMonth: Date? = nil
     /// CHART1: the touched month (start of month), nil = none.
     @Binding var selectedMonth: Date?
+
+    private var months: [Date] { AccountBalanceSeries.months(series) }
 
     private var summary: String {
         let count = series.count
         return "Account balances chart, \(count) \(count == 1 ? "account" : "accounts"), one line each."
     }
 
+    private func color(_ account: AccountBalanceSeries, _ fallback: Int) -> Color {
+        Theme.series(colorIndex[account.accountId] ?? fallback)
+    }
+
+    /// This account's last segment is drawn dashed when the range ends in the current, partial month.
+    private func dashLast(_ account: AccountBalanceSeries) -> Bool {
+        currentMonth != nil && account.points.last?.month == currentMonth && account.points.count >= 2
+    }
+
     var body: some View {
         Chart {
-            ForEach(series) { account in
-                ForEach(account.points) { point in
+            ForEach(Array(series.enumerated()), id: \.element.id) { index, account in
+                ForEach(dashLast(account) ? Array(account.points.dropLast()) : account.points) { point in
                     LineMark(
                         x: .value("Month", point.month, unit: .month),
                         y: .value("Balance", ChartValue.of(point.balance)),
@@ -398,16 +460,36 @@ struct AccountBalancesChart: View {
                     .accessibilityLabel(ChartSpeech.join(account.name, ChartSpeech.month(point.month)))
                     .accessibilityValue(ChartSpeech.money(point.balance, currencyCode))
                 }
+                if dashLast(account) {
+                    ForEach(Array(account.points.suffix(2))) { point in
+                        LineMark(
+                            x: .value("Month", point.month, unit: .month),
+                            y: .value("Balance", ChartValue.of(point.balance)),
+                            series: .value("Account", account.accountId.uuidString + "#soFar")
+                        )
+                        .foregroundStyle(color(account, index))
+                        .lineStyle(ChartHighlight.soFarDash)
+                        .symbol(.circle)
+                        .interpolationMethod(.monotone)
+                        .accessibilityHidden(true)
+                    }
+                }
             }
             if let selectedMonth {
                 SelectedMonthRule(month: selectedMonth)
             }
         }
-        .monthSelection(months: AccountBalanceSeries.months(series), selectedMonth: $selectedMonth)
+        .monthSelection(months: months, selectedMonth: $selectedMonth)
         .chartSummary(summary)
-        .accessibilityIdentifier("reports.balancesChart")
+        .accessibilityIdentifier(identifier)
+        // Our own series palette: Swift Charts' default repeats after seven, so an eighth account
+        // reused a colour (Cash and Home both blue). One colour per account, stable across both charts.
+        .chartForegroundStyleScale(
+            domain: series.map(\.name),
+            range: series.enumerated().map { color($1, $0) }
+        )
         .chartLegend(position: .bottom, alignment: .leading)
-        .monthXAxis(monthCount: series.first?.points.count ?? 0)
+        .monthXAxis(monthCount: months.count)
         .compactYAxis(currencyCode: currencyCode)
         .frame(height: 260)
         .padding(.vertical, 8)
@@ -420,8 +502,12 @@ struct NetWorthChart: View {
     @Environment(\.accentChoice) private var accentChoice
     let points: [BalancePoint]
     var currencyCode: String = Money.defaultCurrencyCode
+    /// CHART2 item 3: the current, partial month (the line's last segment dashed), nil otherwise.
+    var currentMonth: Date? = nil
     /// CHART1: the touched month (start of month), nil = none.
     @Binding var selectedMonth: Date?
+
+    private var dashLast: Bool { currentMonth != nil && points.last?.month == currentMonth && points.count >= 2 }
 
     private var summary: String {
         guard let first = points.first, let last = points.last else { return "Net worth chart, no data." }
@@ -449,16 +535,34 @@ struct NetWorthChart: View {
                 )
                 .interpolationMethod(.monotone)
                 .accessibilityHidden(true) // the line below carries the values
-
+            }
+            // The line: solid up to the last finished month, dashed last segment in the current,
+            // partial month (CHART2 item 3).
+            ForEach(dashLast ? Array(points.dropLast()) : points) { point in
                 LineMark(
                     x: .value("Month", point.month, unit: .month),
-                    y: .value("Net worth", ChartValue.of(point.balance))
+                    y: .value("Net worth", ChartValue.of(point.balance)),
+                    series: .value("Series", "Net worth")
                 )
                 .foregroundStyle(Theme.accent(accentChoice))
                 .symbol(.circle)
                 .interpolationMethod(.monotone)
                 .accessibilityLabel(ChartSpeech.month(point.month))
                 .accessibilityValue(ChartSpeech.money(point.balance, currencyCode))
+            }
+            if dashLast {
+                ForEach(Array(points.suffix(2))) { point in
+                    LineMark(
+                        x: .value("Month", point.month, unit: .month),
+                        y: .value("Net worth", ChartValue.of(point.balance)),
+                        series: .value("Series", "Net worth so far")
+                    )
+                    .foregroundStyle(Theme.accent(accentChoice))
+                    .lineStyle(ChartHighlight.soFarDash)
+                    .symbol(.circle)
+                    .interpolationMethod(.monotone)
+                    .accessibilityHidden(true)
+                }
             }
             if let selectedMonth {
                 SelectedMonthRule(month: selectedMonth)
