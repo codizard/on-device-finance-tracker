@@ -72,11 +72,30 @@ struct BalanceTrendChart: View {
         let color = Theme.accent(accentChoice)
         let domain = BalanceTrend.chartDomain(points)
         Chart(points) { point in
+            // Soft accent area under the line, filling from the bottom of the chart's domain (not
+            // $0) — the same treatment as Reports → Net worth (ReportCharts `NetWorthChart`), so the
+            // two charts read as one design.
+            AreaMark(
+                x: .value("Month", point.month, unit: .month),
+                yStart: .value(title, domain.lowerBound),
+                yEnd: .value(title, ChartValue.of(point.balance))
+            )
+            .foregroundStyle(
+                LinearGradient(
+                    colors: [color.opacity(0.30), color.opacity(0.02)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .interpolationMethod(.monotone)
+            .accessibilityHidden(true) // the line below carries the values
+
             LineMark(
                 x: .value("Month", point.month, unit: .month),
                 y: .value(title, ChartValue.of(point.balance))
             )
             .foregroundStyle(color)
+            .interpolationMethod(.monotone)
             .symbol {
                 if marksRecorded && !point.isRecorded {
                     Circle()
