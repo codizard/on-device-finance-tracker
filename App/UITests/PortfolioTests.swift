@@ -311,6 +311,7 @@ final class PortfolioTests: FinanceUITestCase {
         tab("More").tap()
         wait(app.buttons["Settings"]).tap()
         let partner = wait(app.textFields["settings.partnerName"])
+        scrollListTo(partner)
         partner.tap()
         partner.typeText("Sam")
         app.navigationBars.buttons["More"].tap()

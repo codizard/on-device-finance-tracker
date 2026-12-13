@@ -228,7 +228,7 @@ struct TransactionListView: View {
                                     toggleReview(record)
                                 } label: {
                                     if record.needsReview {
-                                        Label("Reviewed", systemImage: "checkmark.circle")
+                                        Label("Mark Reviewed", systemImage: "checkmark.circle")
                                     } else {
                                         Label("Needs Review", systemImage: "circle.fill")
                                     }

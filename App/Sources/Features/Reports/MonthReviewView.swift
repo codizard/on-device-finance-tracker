@@ -18,6 +18,7 @@ struct MonthReviewView: View {
     @Query private var valuations: [ValuationRecord]
     @Query private var settingsRows: [AppSettingsRecord]
     @AppStorage(Household.filterKey) private var personFilter: PersonFilter = .everyone
+    @Environment(\.accentChoice) private var accentChoice
 
     /// Any date in the month to review; nil = the last finished month.
     var month: Date?
@@ -63,7 +64,7 @@ struct MonthReviewView: View {
 
                 Section {
                     ForEach(review.categories) { line in
-                        categoryRow(line, showsBudget: activeFilter == .everyone)
+                        categoryRow(line, showsBudget: activeFilter == .everyone, monthSpending: review.spending)
                     }
                 } header: {
                     Text(review.categoryTotal > review.categories.count
@@ -140,24 +141,57 @@ struct MonthReviewView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func categoryRow(_ line: MonthReview.CategoryLine, showsBudget: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(line.name)
-                    .lineLimit(2)
-                if showsBudget, let budget = line.budget {
-                    Text(budgetText(spent: line.spent, budget: budget))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    private func categoryRow(_ line: MonthReview.CategoryLine, showsBudget: Bool, monthSpending: Decimal) -> some View {
+        // The bar measures spent against its budget when it has one (the row text shows "… over"),
+        // otherwise against the month's total spending. Over-budget fills full in Theme.negative.
+        let usesBudget = showsBudget && (line.budget ?? 0) > 0
+        let fraction: Double
+        let over: Bool
+        if usesBudget, let budget = line.budget {
+            fraction = ChartValue.of(line.spent) / ChartValue.of(budget)
+            over = line.spent > budget
+        } else {
+            fraction = monthSpending > 0 ? ChartValue.of(line.spent) / ChartValue.of(monthSpending) : 0
+            over = false
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line.name)
+                        .lineLimit(2)
+                    if showsBudget, let budget = line.budget {
+                        Text(budgetText(spent: line.spent, budget: budget))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                Spacer(minLength: 8)
+                Text(money(line.spent))
+                    .monospacedDigit()
+                    .layoutPriority(1)
             }
-            Spacer(minLength: 8)
-            Text(money(line.spent))
-                .monospacedDigit()
-                .layoutPriority(1)
+            shareBar(fraction: fraction, over: over)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("review.category")
+    }
+
+    /// A thin proportion bar under a category row. Decorative (`accessibilityHidden`): the row text
+    /// already states the amount and the budget status in words.
+    private func shareBar(fraction: Double, over: Bool) -> some View {
+        let clamped = min(max(fraction, 0), 1)
+        let fill = over ? Theme.negative : Theme.accent(accentChoice)
+        return GeometryReader { geo in
+            Capsule()
+                .fill(fill.opacity(0.18))
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(fill)
+                        .frame(width: clamped > 0 ? max(geo.size.width * clamped, 3) : 0)
+                }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
     }
 
     /// "Budget $500 · $40 left" / "Budget $500 · $120 over" — words, not colour.

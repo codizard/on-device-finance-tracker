@@ -195,7 +195,7 @@ struct ReviewQueueView: View {
             Button {
                 markReviewed(id: id)
             } label: {
-                Label("Looks Good", systemImage: "checkmark")
+                Label("Mark Reviewed", systemImage: "checkmark")
                     .frame(maxWidth: .infinity)
             }
             .prominentButton()

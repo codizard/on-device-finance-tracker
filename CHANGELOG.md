@@ -11,6 +11,28 @@ Private, on-device money tracking for iPhone (iOS 17+): SwiftUI and SwiftData,
 no accounts, no analytics, no network calls except the user's own paired,
 Wi-Fi-only "Open on Desktop" server. The data stays on the user's devices.
 
+### Changed
+
+- **Clearer charts.** Account balances split into Cash & cards, Investments,
+  and Property & loans, each on its own scale. This month is marked "so far".
+  Charts start at your first month of data. A "Leave out Housing" switch
+  appears when one category is most of your spending. Year at a glance has an
+  income vs spending chart, Month in review shows a bar per category, and
+  Net worth help is one line with the rest behind an info button. Trend uses
+  the same Period menu as the other reports.
+- **Pre-launch polish.** A smaller floating Add button; Scan Receipt and the
+  spending-vs-last-month numbers no longer break at the largest text sizes; a
+  filled Scan Receipt button in dark mode. Onboarding keeps Continue in view on
+  the currency list and returns to the step that failed instead of finishing.
+  Save is off with a clear message when there is no account. Reports: a
+  balance list for a single month, Net Worth opens on the last 12 months,
+  "Cash" fits the picker, distinct colours for up to 10 accounts, no "month in
+  review" for an empty month. Removing a budget and archiving a parent
+  category ask first; restoring a parent brings back its subcategories. One
+  name, "Mark Reviewed", for the review action. Clearer Recurring
+  suggestions, matching Settings titles, a one-line Currency value, and a calm
+  read-only screen instead of a crash when the data can't be opened.
+
 ### Added
 
 - **Interactive reports.** Tap any Reports chart to see that month

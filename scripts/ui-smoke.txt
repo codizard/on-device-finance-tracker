@@ -25,7 +25,7 @@ QuickFixesF1Tests/testNoCategoryRecurringExpenseShowsAsSpendingAfterMarkPaid
 DashboardEditTests/testDefaultLayoutIsTodaysOrder
 DashboardEditTests/testEditorListsCardsInOrderAndHidingApplies
 QuickFixesF1Tests/testDashboardAccountsByBalanceTopThreeAndSeeAll
-QuickFixesF1Tests/testQuickAddRowAtAccessibilityXL            # one Accessibility XL screen
+QuickFixesF1Tests/testScanCardAndFloatingAddAtAccessibilityXL            # one Accessibility XL screen
 # Accounts + Update Balance
 QuickFixesF1Tests/testAddAccountOpeningBalanceStartsEmpty
 BankAndDebtTests/testBankSuggestionsAndTheSuggestedName      # A3: Bank / brokerage, suggested name, clash

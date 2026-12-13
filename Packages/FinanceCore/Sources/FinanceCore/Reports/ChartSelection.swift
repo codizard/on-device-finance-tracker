@@ -106,6 +106,20 @@ extension AccountBalanceSeries {
     }
 }
 
+extension CategoryTrend {
+    /// CHART2 item 4: the trend with its leading all-zero periods trimmed, so a "Last 12 months"
+    /// view that only has spending from July starts in July. Periods after the first with any
+    /// spending are never dropped; at least one period is kept.
+    public func trimmingLeadingEmptyPeriods() -> CategoryTrend {
+        guard totals.count > 1 else { return self }
+        let keptStart = totals.first(where: { $0.amount != 0 })?.start ?? totals[totals.count - 1].start
+        guard keptStart != totals.first?.start else { return self }
+        return CategoryTrend(series: series,
+                             amounts: amounts.filter { $0.start >= keptStart },
+                             totals: totals.filter { $0.start >= keptStart })
+    }
+}
+
 extension Reports {
     /// The stacked "Spending over time": the `top` largest categories over `interval` (rolled up to
     /// their parent) each get a stack, the rest are "Other". Transfers and income never count; a

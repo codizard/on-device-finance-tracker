@@ -99,8 +99,9 @@ struct SettingsView: View {
         ScrollViewReader { proxy in
         Form {
             Section {
+                // The plain "code — name": "(device default)" made the value wrap to two lines here.
                 TintedMenuPicker(title: "Currency", selection: currencyBinding, options: currencyOptions,
-                                 label: Self.currencyLabel)
+                                 label: Self.currencyName)
             } header: {
                 Text("General")
             } footer: {
@@ -406,6 +407,10 @@ struct SettingsView: View {
     }
 
     // MARK: - Helpers
+
+    static func currencyName(_ code: String) -> String {
+        "\(code) — \(Locale.current.localizedString(forCurrencyCode: code) ?? code)"
+    }
 
     static func currencyLabel(_ code: String) -> String {
         let name = Locale.current.localizedString(forCurrencyCode: code) ?? code

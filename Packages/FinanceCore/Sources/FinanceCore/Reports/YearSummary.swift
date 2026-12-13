@@ -13,6 +13,11 @@ public struct YearSummary: Hashable, Sendable {
     public var income: Decimal { months.reduce(0) { $0 + $1.income } }
     public var spending: Decimal { months.reduce(0) { $0 + $1.expense } }
     public var saved: Decimal { income - spending }
+    /// `months` from the first month with any income or spending onward, so a year's chart and
+    /// "By month" list start where its money does. The leading run of all-zero months (before any
+    /// data) is dropped; a $0 month that falls *after* data starts is kept (it is a real gap, not
+    /// "before the data"). Empty when the year has no activity at all.
+    public var activeMonths: [IncomeExpensePoint] { Self.trimmingLeadingEmpty(months) }
     /// The year's spending per category, children rolled up to their parent, largest first.
     public var categories: [CategorySpend]
 
@@ -25,6 +30,14 @@ public struct YearSummary: Hashable, Sendable {
         let spends = Reports.spendingByCategory(transactions: transactions, categories: categories, in: interval,
                                                 rollUpToParent: true).filter { $0.amount > 0 }
         return YearSummary(year: year, interval: interval, months: months, categories: spends)
+    }
+
+    /// Drops the leading run of months with neither income nor spending, keeping everything from
+    /// the first month with any activity onward (so a $0 month after data starts stays). Returns
+    /// an empty array when no month has any activity.
+    public static func trimmingLeadingEmpty(_ months: [IncomeExpensePoint]) -> [IncomeExpensePoint] {
+        guard let first = months.firstIndex(where: { $0.income != 0 || $0.expense != 0 }) else { return [] }
+        return Array(months[first...])
     }
 
     /// `[Jan 1, next Jan 1)` of `year` in `calendar`.

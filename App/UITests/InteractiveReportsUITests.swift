@@ -80,7 +80,8 @@ final class InteractiveReportsUITests: FinanceUITestCase {
     func testTouchingTheNetWorthChartShowsThatMonth() {
         launch(sampleData: true)
         openReports("Net Worth")
-        // The net worth chart draws only with two or more months; the default period is "This month".
+        // Net worth opens on a twelve-month range (a trend by default); switch to Last 6 months so
+        // the picked month is unambiguous.
         app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Period")).firstMatch.tap()
         wait(app.buttons["Last 6 months"]).tap()
         let chart = app.otherElements["reports.netWorthChart"]

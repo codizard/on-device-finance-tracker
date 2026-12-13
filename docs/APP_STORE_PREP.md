@@ -47,7 +47,8 @@ build is uploaded to App Store Connect.
   - No sign-in, bank connection, advertising, analytics, or developer cloud service.
   - Your records stay on your iPhone unless you choose to export or back them up to a folder.
   - Optional Open on Desktop pairs one browser on your Wi-Fi while the feature is open. The
-    connection is encrypted and does not use the internet.
+    connection is encrypted and does not use the internet. The paired browser can also send one
+    file to the iPhone to preview an import, which you confirm on the iPhone before anything is saved.
   - Widgets, reminders, Siri, and Shortcuts use your data on your devices. App Lock hides sensitive
     amounts from widgets and reminders.
   - Export transactions as CSV or create a full backup when you choose.
@@ -66,6 +67,11 @@ build is uploaded to App Store Connect.
   The app has no analytics or developer-hosted data service, but optional user-chosen backups can
   use iCloud Drive or another Files provider, and Open on Desktop shares data with the paired browser
   on the local network.
+- **Export compliance:** `ITSAppUsesNonExemptEncryption` is set to `false` (Info.plist / `project.yml`),
+  which is correct: the app uses only standard, Apple-provided encryption — HTTPS/TLS for the Open on
+  Desktop connection (a self-signed certificate and ECDSA signing via Apple's Security and CryptoKit
+  frameworks) and Apple's authentication for App Lock. It implements no proprietary or non-standard
+  cryptography, so it qualifies for the export-compliance exemption.
 
 ## Remaining before submission
 

@@ -24,6 +24,7 @@ final class HouseholdUITests: FinanceUITestCase {
         // Name the partner and give the Credit Card to Sam (as HouseholdTests).
         wait(app.buttons["Settings"]).tap()
         let partnerName = wait(app.textFields["settings.partnerName"])
+        scrollListTo(partnerName)
         partnerName.tap()
         partnerName.typeText("Sam")
         app.navigationBars.buttons["More"].tap()

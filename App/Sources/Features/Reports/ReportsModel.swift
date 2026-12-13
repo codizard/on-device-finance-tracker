@@ -30,7 +30,9 @@ enum ReportKind: String, CaseIterable, Identifiable {
         switch self {
         case .byCategory: return "Category"
         case .overTime: return "Trend"
-        case .incomeVsExpense: return "Cash Flow"
+        // "Cash Flow" truncated to "Cash Fl…" in the selected segment (semibold is wider than the
+        // slot). "Cash" fits; the section header below still reads "Income vs expense" in full.
+        case .incomeVsExpense: return "Cash"
         case .accountBalances: return "Accounts"
         case .netWorth: return "Net Worth"
         }
@@ -46,8 +48,6 @@ enum ReportKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// "Spending over time" uses its own 6/12-month range instead of the shared period picker.
-    var usesPeriodPicker: Bool { self != .overTime }
 }
 
 /// Shared period picker values.
@@ -59,6 +59,10 @@ enum ReportPeriod: String, CaseIterable, Identifiable {
     case last12Months
 
     var id: String { rawValue }
+
+    /// The multi-month ranges, for the charts that only make sense over several months (Spending
+    /// over time, CHART2 item 9: the Trend tab uses this menu instead of its old 6/12 segments).
+    static var multiMonth: [ReportPeriod] { [.last3Months, .last6Months, .thisYear, .last12Months] }
 
     var title: String {
         switch self {
@@ -83,19 +87,6 @@ enum ReportPeriod: String, CaseIterable, Identifiable {
             let yearStart = calendar.dateInterval(of: .year, for: now)?.start ?? currentMonth.start
             return DateInterval(start: yearStart, end: currentMonth.end)
         }
-    }
-}
-
-/// Range for the "Spending over time" bar chart.
-enum TrendRange: Int, CaseIterable, Identifiable {
-    case sixMonths = 6
-    case twelveMonths = 12
-
-    var id: Int { rawValue }
-    var title: String { "\(rawValue) months" }
-
-    func interval(now: Date = Date(), calendar: Calendar = .current) -> DateInterval {
-        ReportWindow.trailingMonths(rawValue, now: now, calendar: calendar)
     }
 }
 
