@@ -4,11 +4,18 @@ import SwiftData
 
 @main
 struct FinanceTrackerApp: App {
-    /// Created once at launch. A failure here means the on-disk store is unreadable; there is no safe
-    /// way to continue without risking the user's data, so fail loudly instead of silently resetting.
-    /// The one exception (GR-13): a store a NEWER build has opened is not opened at all — `container`
-    /// stays nil and only `NewerStoreView` is shown (no store, no other UI, nothing to reset).
+    /// Created once at launch. A failure here means the on-disk store is unreadable. There is no safe
+    /// way to continue without risking the user's data, so the store is NOT reset, moved or recreated:
+    /// `container` stays nil and a read-only recovery screen is shown instead (GR-1, G5 — nothing on
+    /// that path resets the store). Two nil cases, told apart by `storeOpenErrorText`:
+    ///   • GR-13: a store a NEWER build has opened is not opened at all → `storeOpenErrorText` nil,
+    ///     only `NewerStoreView` is shown.
+    ///   • any other open failure → `storeOpenErrorText` holds the error and `StoreOpenFailedView` is
+    ///     shown (calm, read-only; avoids a crash-on-launch loop a `fatalError` would cause).
     let container: ModelContainer?
+    /// Set only when the store could not be opened for a reason other than the newer-store case; nil
+    /// otherwise. Decides which recovery screen is shown when `container` is nil.
+    let storeOpenErrorText: String?
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -36,10 +43,15 @@ struct FinanceTrackerApp: App {
         ReminderService.shared.installDelegate()
         do {
             container = try PersistenceController.shared
+            storeOpenErrorText = nil
         } catch StoreOpenError.writtenByNewerVersion {
             container = nil
+            storeOpenErrorText = nil
         } catch {
-            fatalError("Could not open the My Private Tally data store: \(error)")
+            // The store is left exactly as it was: not opened, reset, moved or recreated (GR-1, G5).
+            // Showing a calm read-only screen instead of a fatalError avoids a relaunch crash loop.
+            container = nil
+            storeOpenErrorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         let lockOnLaunch = container.map { Self.appLockEnabled(in: ModelContext($0)) } ?? false
         _isLocked = State(initialValue: lockOnLaunch)
@@ -60,6 +72,9 @@ struct FinanceTrackerApp: App {
                         }
                     }
                     .modelContainer(container)
+                } else if let storeOpenErrorText {
+                    // The store could not be opened; it was left untouched (no reset/recreate).
+                    StoreOpenFailedView(errorText: storeOpenErrorText)
                 } else {
                     // GR-13: the store was written by a newer build; it was not opened.
                     NewerStoreView()
