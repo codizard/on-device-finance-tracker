@@ -58,6 +58,9 @@ struct OnboardingView: View {
     @State private var addsAccount = true
     @State private var isFinishing = false
     @State private var errorMessage: String?
+    /// Whether dismissing the error alert finishes onboarding. A failed currency / account save stays
+    /// on the step so the user can retry; a sample-data failure lands in the app (retry from Settings).
+    @State private var errorFinishes = false
 
     // "Bring my data" (IMP-32): the same import flow as Import / Export.
     @StateObject private var importFlow = ImportFlowModel()
@@ -144,9 +147,13 @@ struct OnboardingView: View {
         .onChange(of: incoming.ready) { _, batch in takeIncoming(batch) }
         .alert("Something went wrong",
                isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("Continue") {
+            Button(errorFinishes ? "Continue" : "OK") {
+                let finishes = errorFinishes
                 errorMessage = nil
-                onFinish()
+                errorFinishes = false
+                // A save failure keeps the user on the step to try again; only finish on success
+                // (or when the data is already saved and only the sample load failed).
+                if finishes { onFinish() }
             }
         } message: {
             Text(errorMessage ?? "")
@@ -231,9 +238,17 @@ struct OnboardingView: View {
             } footer: {
                 Text("Used to display amounts. You can change it later in Settings.")
             }
-            Section {
-                Button("Continue") { go(to: .start) }
+        }
+        // The currency list is long; keep Continue pinned so it never scrolls out of reach.
+        .safeAreaInset(edge: .bottom) {
+            Button { go(to: .start) } label: {
+                Text("Continue").frame(maxWidth: .infinity)
             }
+            .prominentButton()
+            .controlSize(.large)
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+            .background(.bar)
         }
         .navigationTitle("Currency")
     }
@@ -256,10 +271,15 @@ struct OnboardingView: View {
                 footer: "A \"Cash\" account is already set up. Add the account you spend from most."
             )
             Section {
-                Button("Add Account") {
+                // A clear, prominent button (it read as disabled/greyed before). Disabled only until
+                // there is a usable name — a clash (nameHint) or an in-flight save still blocks it.
+                Button {
                     addsAccount = true
                     finish(loadSample: false)
+                } label: {
+                    Text("Add Account").frame(maxWidth: .infinity)
                 }
+                .prominentButton()
                 .disabled(nameToSave.isEmpty || nameHint != nil || isFinishing)
                 Button("Skip, I'll add later") {
                     addsAccount = false
@@ -488,6 +508,7 @@ struct OnboardingView: View {
                 if ![.investment, .loan, .property].contains(accountType) { settings.lastUsedAccountId = record.id }
             } catch {
                 isFinishing = false
+                errorFinishes = false
                 errorMessage = "Couldn't save your account: \(error.localizedDescription)"
                 return
             }
@@ -497,7 +518,10 @@ struct OnboardingView: View {
             try modelContext.save()
         } catch {
             modelContext.rollback()
+            // The rollback undid the account insert above; let a retry re-create it.
+            createdAccountId = nil
             isFinishing = false
+            errorFinishes = false
             errorMessage = "Couldn't save your settings: \(error.localizedDescription)"
             return
         }
@@ -508,6 +532,8 @@ struct OnboardingView: View {
                 try SampleDataService.load(context: modelContext)
             } catch {
                 isFinishing = false
+                // Settings and currency are already saved; finish and let the user retry from Settings.
+                errorFinishes = true
                 errorMessage = "Couldn't load sample data: \(error.localizedDescription) "
                     + "You can try again from Settings."
                 return
