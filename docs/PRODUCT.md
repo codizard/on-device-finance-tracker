@@ -30,6 +30,55 @@ everyday purchases, often with a paper receipt in hand; the rest are bills and i
 
 ## Decisions log (newest first)
 
+- **2026-12-13 · CHART2 "Charts a paying user can read"** (read-only; no stored-schema change, generation
+  unchanged; no new UserDefaults key — the new toggle is view state). A chart review on sample data found charts that
+  were wrong-looking or empty for a real household (a home + mortgage, a partial month, data starting mid-year):
+  - **Accounts report** is three charts, each on its own scale: Cash & cards, Investments, Property & loans
+    (FinanceCore `AccountChartGroup` by `AccountType`); one scale had flattened every everyday account at $0. An
+    account keeps one `Theme.series` colour across the charts.
+  - **This month is "so far"**: its bars are faded (0.45) with a "<Mon> so far" caption, its line segment dashed,
+    and a pick says "(so far)" on Trend / Cash ("Now" stays on Net worth / Accounts). Same on Year at a glance.
+  - **Ranges start at the first month with data** (FinanceCore `ChartRange.trimmingLeadingEmpty…`): no run of $0
+    months before the first entry, on the charts and their By month lists; months after data starts are never cut.
+  - **"Leave out <name>"**: when one category is ≥ 50% of the period's spending (`Reports.dominantCategory`), a
+    toggle above the donut / stacked bars removes it from the chart, centre total ("Total spent, without …"),
+    legend and lists. Not saved; reset when the report, period or grouping changes. The donut stays a donut.
+  - **Net worth help** is one line ("Assets minus debts at the end of each month."); the full rules are behind an
+    ⓘ "About net worth" sheet.
+  - **Trend uses the Period menu** like the other tabs (Last 3 / 6 / 12 months, This year; default 6).
+  - **Year at a glance** gains an income vs spending bar chart (`year.chart`); months before the first activity are
+    hidden (`YearSummary.activeMonths`). **Month in review** shows a thin bar per category (share of spending, or
+    of its budget, red when over). **Accounts page** net worth chart has the Reports area fill.
+
+- **2026-12-12 · LAUNCH1 "Pre-launch polish sweep"** (no stored-schema change, generation unchanged; no new
+  UserDefaults key). A full sweep (code read of every feature + a 42-screenshot simulator tour, empty and sample
+  data, AX XXXL, dark mode) found no launch blockers and 20 small items. All fixed:
+  - **Dashboard:** floating + is 56 pt (bottom margin 76); at accessibility sizes Scan Receipt is title-only and
+    wraps between words, and the comparison card and its category rows stack name over amount, each number on one
+    line; in dark mode Scan Receipt is the filled accent button (the bordered fill was faint on black).
+  - **Onboarding:** a failed currency/account save returns to that step (only a sample-data failure continues);
+    Continue is pinned under the currency list; Add Account is the prominent button (disabled until a name).
+  - **Entry:** Save is disabled with no active account, with a hint pointing to More → Accounts.
+  - **Reports:** a single-month Accounts period shows a balance list (the line chart was one column of dots);
+    switching to Net Worth from "This month" opens Last 12 months; plain help text; "Cash Flow" → "Cash" so the
+    selected segment fits; a 10-colour series palette (`Theme.series`) so accounts never share a colour; Month in
+    review hidden when last month had no activity.
+  - **Budgets / Categories:** Remove Budget confirms; archiving a parent with active children confirms ("Also
+    archives N subcategories"), and restoring a parent restores all its archived children (no stored flag tells
+    "archived with the parent" from "archived alone", and a schema change was not worth it).
+  - **Wording:** "Mark Reviewed" everywhere (was also "Looks Good" / "Reviewed"); Recurring suggestion pill
+    "Remind me" (VoiceOver: "Add as reminder") with one suggestion icon; Bank Alerts and Open on Desktop use large
+    titles like their siblings; Settings shows "USD — US Dollar" (the "(device default)" marker stays in
+    onboarding).
+  - **Store open failure:** `StoreOpenFailedView` replaces the `fatalError`: read-only, says nothing was deleted,
+    shows the error, where backups are, and the help link. It never deletes, moves, resets or reopens the store;
+    the GR-13 newer-store path is unchanged.
+  - **Docs:** privacy site and App Store description mention that a paired browser can send one file for an
+    import preview confirmed on the phone; APP_STORE_PREP notes why `ITSAppUsesNonExemptEncryption` is false.
+  - **Tests:** tests tapping `settings.partnerName` scroll it clear of the tab bar first (the shorter Currency row
+    left it under the tab bar); the AX XL pixel check moves the row out from under the floating +; smoke list
+    names the renamed `testScanCardAndFloatingAddAtAccessibilityXL`.
+
 - **2026-12-08 · CHART1 "Interactive reports" — as built** (read-only; **no stored-schema change**, generation
   unchanged; no new UserDefaults key). Competitor review (Monarch Money) found every Reports chart was a still
   picture: you could not read a month's value off a line, see where a month's spending went, or go from a slice to
