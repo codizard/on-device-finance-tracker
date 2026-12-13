@@ -34,6 +34,32 @@ enum Theme {
         Color(financeHex: CategoryColorContrast.renderHex(storedHex, dark: scheme == .dark))
     }
 
+    /// Distinct colours for chart series keyed by account (the account-balance lines, and the
+    /// single-month account list), where there is no stored colour to use. Swift Charts' own
+    /// palette repeats after seven, so an eighth and ninth account reused a hue (Cash and Home both
+    /// came out blue). These ten hues stay separable; each clears 3:1 against the grouped-list card
+    /// in Light (on white) and Dark (on #1C1C1E). Light/Dark values; the Increase-Contrast slots
+    /// reuse them (they already pass).
+    private static let seriesColors: [ThemeColor] = [
+        ThemeColor("#0A6CFF", "#5AB0FF", "#0A6CFF", "#5AB0FF"),  // blue
+        ThemeColor("#B5620F", "#FF9F4A", "#B5620F", "#FF9F4A"),  // orange
+        ThemeColor("#177D4C", "#38C96F", "#177D4C", "#38C96F"),  // green
+        ThemeColor("#9A3BBE", "#D08BF5", "#9A3BBE", "#D08BF5"),  // purple
+        ThemeColor("#0E7F8E", "#3FC9DE", "#0E7F8E", "#3FC9DE"),  // teal
+        ThemeColor("#C21E6A", "#FF74A8", "#C21E6A", "#FF74A8"),  // pink
+        ThemeColor("#8A5A3C", "#CBA07C", "#8A5A3C", "#CBA07C"),  // brown
+        ThemeColor("#4F4FD6", "#9A98FF", "#4F4FD6", "#9A98FF"),  // indigo
+        ThemeColor("#CE2318", "#FF8A82", "#CE2318", "#FF8A82"),  // red
+        ThemeColor("#7E6A12", "#D8BE3C", "#7E6A12", "#D8BE3C"),  // gold
+    ]
+
+    /// The series colour at `index`, wrapping round the palette. Dynamic (follows Light/Dark and
+    /// Increase Contrast), so a chart or list need not pass the colour scheme.
+    static func series(_ index: Int) -> Color {
+        let count = seriesColors.count
+        return Color(uiColor: .theme(seriesColors[((index % count) + count) % count]))
+    }
+
     static var storedAppearance: AppearanceChoice {
         AppearanceChoice.stored(UserDefaults.standard.string(forKey: appearanceKey))
     }
